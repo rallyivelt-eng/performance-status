@@ -42,6 +42,7 @@ evidence="$(mktemp -d)"
 
 - `--qa` 默认仍采真实系统。额外加 `--fixtures` 后，原生窗口和同一采样器处理明确标记的固定输入。
 - `--qa --usage-only` 关闭详细端点与界面记录，保留真实采集及按需 `usage`，用于采样自身和已回收子进程的累计 CPU 秒数及应用 footprint。前台、仅菜单栏及详情状态分别截取两端测量。终止命令为 `quit`。
+- `mode-system`、`mode-light` 和 `mode-dark` 控制应用窗口外观。`background-<id>` 设置背景，可用值见 [BackgroundTone](../Views/MonitorTheme.swift)。
 - 测试主题和尺寸命令为 `light`、`dark`、`system`、`minimum`、`default`。主题仅作用于候选进程。窗口位置和编号可用 `inspect` 获取。
 - `settings` / `close-settings` 打开或关闭显示设置；`hide-<id>` / `show-<id>` 对应 `cpu`、`memory`、`disk`、`network`、`swap`、`battery`、`processes`。显式 QA 模式下，`inspect-extras` 只输出额外指标状态和匿名 CPU 数值；`capture-status` 可将已呈现的应用原生控件导出到宿主指定的 `PS_QA_CAPTURE_DIRECTORY`。
 - 生命周期命令为 `minimize`、`close`、`hide`、`restore`、`reopen`、`menu`、`dismiss-menu`、`quit`、`sleep`、`wake`。可用 `conceal-status`、`reveal-status`、`fail-register`、`allow-register`、`fail-receipt`、`allow-receipt` 注入呈现状态。
@@ -55,6 +56,7 @@ evidence="$(mktemp -d)"
 | 命令 | 检查内容 |
 | --- | --- |
 | `./ClientTests/run-local.py --mode charts` | 默认无图、逐项开关、断网、零读写、重启后保留选择 |
+| `./ClientTests/run-local.py --mode appearance` | 明暗外观、背景与主题分离、设置和弹窗同步及重启恢复 |
 | `./ClientTests/run-local.py --mode themes` | 六套主题、独立配色与恢复跟随 |
 | `./ClientTests/run-local.py --mode fixtures` | 注入长数值、故障、睡眠与唤醒事件 |
 | `./ClientTests/run-local.py --mode real` | 使用本机读数，检查窗口收起与菜单栏刷新 |

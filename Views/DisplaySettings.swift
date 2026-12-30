@@ -49,12 +49,20 @@ struct DisplaySettings: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("主题与显示").font(.system(size: 21, weight: .bold)).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 12) {
+                    HStack {
+                        Text("外观").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        WindowModePicker(store: store).frame(width: 275)
+                    }
+                    Divider()
+                    BackgroundSelection(store: store)
+                    Divider()
                     ThemeSelection(store: store, menu: false)
                     Divider()
                     ThemeSelection(store: store, menu: true)
                 }
                 .padding(12)
-                .background(MonitorInk.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(store.windowColors.card.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 MenuMetricSelection(store: store, toggle: toggleMetric)
                 Text("显示项目").font(.system(size: 13, weight: .semibold))
                 VStack(spacing: 0) {
@@ -73,7 +81,7 @@ struct DisplaySettings: View {
                         if module != DisplayModule.allCases.last { Divider().padding(.leading, 46) }
                     }
                 }
-                .background(MonitorInk.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(store.windowColors.card.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text("关闭项目会隐藏对应的读数，已选主题和菜单栏组合会保留。")
                     .font(.system(size: 11)).foregroundStyle(MonitorInk.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,7 +89,7 @@ struct DisplaySettings: View {
             .padding(18)
         }
         .tint(palette.primary.color)
-        .background(MonitorInk.background)
+        .background(store.windowColors.canvas.color)
     }
 }
 

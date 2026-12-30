@@ -73,8 +73,8 @@ struct MenuDetail: View {
         }
         .tint(palette.primary.color)
         .background {
-            MonitorInk.surface
-            LinearGradient(colors: [palette.primary.color.opacity(0.11), .clear, palette.secondary.color.opacity(0.05)],
+            let colors = store.windowColors
+            LinearGradient(colors: [colors.canvas.color, colors.card.color, colors.card.color],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
         }
         .onExitCommand(perform: dismiss)

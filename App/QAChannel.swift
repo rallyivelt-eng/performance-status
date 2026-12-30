@@ -316,16 +316,16 @@ private final class QASource: MetricSource, @unchecked Sendable {
 enum MenuBarEvidence {
     static func capture(status: NSStatusItem?, details: NSPopover?, window: NSWindow, settings: NSWindow?, qa: QAChannel) {
         guard let path = ProcessInfo.processInfo.environment["PS_QA_CAPTURE_DIRECTORY"],
-              !path.isEmpty, let button = status?.button, button.window != nil,
-              let appearance = NSApp.appearance else {
-            qa.emit(["event": "captureFailed", "reason": "缺少输出目录、状态按钮或测试外观"])
+              !path.isEmpty, let button = status?.button, button.window != nil else {
+            qa.emit(["event": "captureFailed", "reason": "缺少输出目录或状态按钮"])
             return
         }
         let directory = URL(fileURLWithPath: path, isDirectory: true)
+        let appearance = window.effectiveAppearance
         let theme = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light"
         let previous = button.appearance
         defer { button.appearance = previous }
-        button.appearance = appearance
+        button.appearance = NSApp.appearance
         do {
             try write(button, to: directory.appendingPathComponent("status-\(theme).png"))
             if window.isVisible, let content = window.contentView {

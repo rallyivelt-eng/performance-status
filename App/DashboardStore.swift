@@ -10,6 +10,10 @@ final class DashboardStore: ObservableObject {
     @Published private(set) var statusMetrics: Set<ChartGroup> = [.cpu, .memory]
     @Published private(set) var visibleModules = Set(DisplayModule.allCases)
 
+    @Published private(set) var windowMode: WindowMode = .system
+    @Published private(set) var backgroundTone: BackgroundTone = .theme
+    var windowColors: WindowColors { backgroundTone.colors(for: theme) }
+
     @Published private(set) var theme: MonitorTheme = .aurora
     @Published private(set) var menuOverride: MonitorTheme?
     var menuTheme: MonitorTheme { menuOverride ?? theme }
@@ -18,17 +22,33 @@ final class DashboardStore: ObservableObject {
     private var onStatusChange: (() -> Void)?
 
     func configureAppearance(preferences: UserDefaults?, refresh: @escaping () -> Void) {
+        windowMode = preferences?.string(forKey: "appearance.mode").flatMap(WindowMode.init(rawValue:)) ?? .system
+        backgroundTone = preferences?.string(forKey: "appearance.background").flatMap(BackgroundTone.init(rawValue:)) ?? .theme
         theme = preferences?.string(forKey: "appearance.theme").flatMap(MonitorTheme.init(rawValue:)) ?? .aurora
         menuOverride = preferences?.string(forKey: "appearance.menu").flatMap(MonitorTheme.init(rawValue:))
         let charts = preferences?.stringArray(forKey: "menuBarCharts") ?? []
         statusCharts = Set(charts.compactMap(ChartGroup.init(rawValue:)))
         onStatusChange = { [weak self] in
             guard let self else { return }
+            preferences?.set(self.windowMode.rawValue, forKey: "appearance.mode")
+            preferences?.set(self.backgroundTone.rawValue, forKey: "appearance.background")
             preferences?.set(self.theme.rawValue, forKey: "appearance.theme")
             preferences?.set(self.menuOverride?.rawValue, forKey: "appearance.menu")
             preferences?.set(ChartGroup.allCases.filter(self.statusCharts.contains).map(\.rawValue), forKey: "menuBarCharts")
             refresh()
         }
+    }
+
+    func chooseWindowMode(_ mode: WindowMode) {
+        guard windowMode != mode else { return }
+        windowMode = mode
+        onStatusChange?()
+    }
+
+    func chooseBackground(_ tone: BackgroundTone) {
+        guard backgroundTone != tone else { return }
+        backgroundTone = tone
+        onStatusChange?()
     }
 
     func chooseTheme(_ choice: MonitorTheme?, menu: Bool) {

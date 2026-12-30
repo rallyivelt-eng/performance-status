@@ -71,8 +71,10 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         store.restoreStatusMetrics(from: preferences)
         store.configureAppearance(preferences: preferences) { [weak self] in
             guard let self else { return }
+            self.applyWindowAppearance()
             self.updateStatus(self.store.frame)
         }
+        window.appearance = store.windowMode.appearance
         configureMainMenu()
         registerStatus()
         window.title = "Performance Status"
@@ -129,6 +131,16 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         NSApp.windowsMenu = windows
     }
 
+    // 只改变应用窗口。状态栏按钮仍按系统菜单栏自身的外观绘制。
+    private func applyWindowAppearance() {
+        let appearance = store.windowMode.appearance
+        window.appearance = appearance
+        settingsWindow?.appearance = appearance
+        receipt?.appearance = appearance
+        details?.appearance = appearance ?? NSApp.appearance
+        details?.contentViewController?.view.appearance = appearance ?? NSApp.appearance
+    }
+
     private func registerStatus() {
         guard status == nil, qa?.registrationFails != true else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -150,6 +162,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         button.action = #selector(toggleDetails)
         status = item
         details = popover
+        applyWindowAppearance()
         updateStatus(store.frame)
     }
 
@@ -242,6 +255,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
             panel.tabbingMode = .disallowed
             panel.center()
             settingsWindow = panel
+            applyWindowAppearance()
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -431,6 +445,11 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 
+    private func styleName(_ appearance: NSAppearance?) -> String {
+        guard let appearance else { return "none" }
+        return appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light"
+    }
+
     private func recordAction(_ event: String, trigger: String = "") {
         qa?.emit(["event": event, "trigger": trigger, "timeNS": Stamp.now.monoNS, "actionEpoch": actionEpoch,
                   "window": windowIdentity, "windowNumber": window.windowNumber, "visible": window.isVisible,
@@ -443,6 +462,10 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
                   "statusMetric": store.compactMetrics.first?.rawValue ?? "none", "statusTitle": (store.compactMetrics.isEmpty ? status?.button?.title : status?.button?.toolTip) ?? "",
                   "visibleModules": DisplayModule.allCases.filter(store.visibleModules.contains).map(\.rawValue),
                   "settingsVisible": settingsWindow?.isVisible == true,
+                  "mode": store.windowMode.rawValue, "background": store.backgroundTone.rawValue,
+                  "windowStyle": styleName(window.effectiveAppearance),
+                  "settingsStyle": styleName(settingsWindow?.effectiveAppearance),
+                  "detailStyle": styleName(details?.contentViewController?.view.effectiveAppearance),
                   "theme": store.theme.rawValue, "menuTheme": store.menuTheme.rawValue,
                   "followsTheme": store.menuOverride == nil, "template": status?.button?.image?.isTemplate ?? true,
                   "statusMetrics": store.compactMetrics.map(\.rawValue),
@@ -468,8 +491,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
             default: nil
             }
             NSApp.appearance = appearance
-            details?.appearance = appearance
-            details?.contentViewController?.view.appearance = appearance
+            applyWindowAppearance()
             updateStatus(store.frame)
         case "minimum": window.setContentSize(Self.minimumSize)
         case "default": window.setContentSize(NSSize(width: 900, height: 680))
@@ -507,6 +529,10 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         default:
             if command.hasPrefix("chart-"), let group = ChartGroup(rawValue: String(command.dropFirst(6))) {
                 store.setCharts([group], enabled: !store.statusCharts.contains(group))
+            } else if command.hasPrefix("mode-"), let mode = WindowMode(rawValue: String(command.dropFirst("mode-".count))) {
+                store.chooseWindowMode(mode)
+            } else if command.hasPrefix("background-"), let tone = BackgroundTone(rawValue: String(command.dropFirst("background-".count))) {
+                store.chooseBackground(tone)
             } else if command == "palette-follow" {
                 store.chooseTheme(nil, menu: true)
             } else if command.hasPrefix("palette-menu-"), let choice = MonitorTheme(rawValue: String(command.dropFirst("palette-menu-".count))) {

@@ -3,8 +3,6 @@ import SwiftUI
 import PerformanceStatusCore
 
 enum MonitorInk {
-    static let background = AccentPair(0xF0F4F7, 0x10151F).color
-    static let surface = AccentPair(0xFFFFFF, 0x1C2330).color
     static let muted = AccentPair(0x495965, 0xB7C4D3).color
 }
 
@@ -90,11 +88,13 @@ struct Dashboard: View {
         }
         .tint(palette.primary.color)
         .background {
-            if opaque || contrast == .increased { MonitorInk.background }
-            else {
+            let colors = store.windowColors
+            if opaque || contrast == .increased {
+                colors.canvas.color
+            } else {
                 Rectangle().fill(.regularMaterial)
-                    .overlay(MonitorInk.background.opacity(0.90))
-                    .overlay(LinearGradient(colors: [palette.primary.color.opacity(0.105), .clear, palette.secondary.color.opacity(0.06)],
+                    .overlay(colors.canvas.color.opacity(0.94))
+                    .overlay(LinearGradient(colors: [.clear, colors.card.color.opacity(0.53), .clear],
                                             startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
@@ -113,6 +113,9 @@ struct Dashboard: View {
                 }.font(.system(size: 11).monospacedDigit()).foregroundStyle(MonitorInk.muted)
             }
             Spacer(minLength: 5)
+            if !store.hideFailed {
+                WindowModePicker(store: store, compact: true).frame(width: 108)
+            }
             Button(action: settings) {
                 HStack(spacing: 6) {
                     Circle().fill(LinearGradient(colors: [palette.primary.color, palette.secondary.color],
@@ -229,7 +232,7 @@ struct Dashboard: View {
             .padding(.horizontal, 17).padding(.vertical, 13)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-                shape.fill(MonitorInk.surface)
+                shape.fill(store.windowColors.card.color)
                 shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.55 : 0.10), lineWidth: 1)
             }
     }

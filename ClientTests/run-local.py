@@ -418,6 +418,58 @@ def chart_preferences(app, records):
     print("统计图默认关闭、逐项开关、隐藏恢复、断网、零读写和重启保存通过", flush=True)
 
 
+def appearance_preferences(app, records):
+    suite = str(uuid.uuid4()).upper()
+    tones = ["theme", "neutral", "mint", "sky", "lilac", "apricot", "rose", "sage"]
+    for phase in range(3):
+        candidate = Candidate(app, "--fixtures", preferences_id=suite)
+        try:
+            candidate.wait("qaReady")
+            window_frame(candidate, lambda row: row["sequence"] >= 2)
+            if phase == 0:
+                initial = candidate.window(mode="system", background="theme")
+                candidate.send("dark", "settings", "palette-ultraviolet", "palette-menu-forest")
+                candidate.wait("settingsOpened")
+                candidate.window(windowStyle="dark", settingsStyle="dark")
+                for mode in ["dark", "light"]:
+                    candidate.send("mode-" + mode)
+                    for tone in tones:
+                        candidate.send("background-" + tone)
+                        candidate.window(mode=mode, windowStyle=mode, settingsStyle=mode,
+                                         background=tone, theme="ultraviolet", menuTheme="forest",
+                                         statusWidth=initial["statusWidth"])
+                candidate.send("background-sky", "palette-sunset", "close-settings", "minimize")
+                candidate.wait("hide")
+                candidate.send("menu")
+                candidate.wait("menuOpened")
+                candidate.window(visible=False, background="sky", theme="sunset",
+                                 menuTheme="forest", detailStyle="light")
+                candidate.send("dismiss-menu", "restore")
+                candidate.wait("restore")
+                candidate.window(windowStyle="light", visible=True)
+            elif phase == 1:
+                candidate.window(mode="light", windowStyle="light", background="sky",
+                                 theme="sunset", menuTheme="forest")
+                candidate.send("settings")
+                candidate.wait("settingsOpened")
+                candidate.window(settingsStyle="light")
+                candidate.send("light", "mode-dark")
+                candidate.window(windowStyle="dark", settingsStyle="dark")
+                candidate.send("mode-system")
+                candidate.window(windowStyle="light", settingsStyle="light")
+                candidate.send("dark")
+                candidate.window(windowStyle="dark", settingsStyle="dark")
+                candidate.send("background-theme", "close-settings")
+            else:
+                candidate.window(mode="system", background="theme", theme="sunset", menuTheme="forest")
+                candidate.send("reset-test-preferences")
+            candidate.finish()
+        finally:
+            candidate.cleanup()
+            records.extend(candidate.records)
+    print("三种外观、八种背景选项、独立配色、菜单及设置同步和重启恢复通过", flush=True)
+
+
 def theme_preferences(app, records):
     suite = str(uuid.uuid4()).upper()
     palettes = ["aurora", "glacier", "ultraviolet", "sunset", "blossom", "forest"]
@@ -462,13 +514,15 @@ def main():
     parser.add_argument("--app", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[1] / "build/Release/PerformanceStatus.app")
     parser.add_argument("--captures", type=pathlib.Path)
     parser.add_argument("--evidence", type=pathlib.Path)
-    parser.add_argument("--mode", choices=("real", "fixtures", "child", "settings", "multi", "themes", "charts", "both"), default="both")
+    parser.add_argument("--mode", choices=("real", "fixtures", "child", "settings", "multi", "themes", "charts", "appearance", "both"), default="both")
     args = parser.parse_args()
     if args.captures:
         args.captures.mkdir(mode=0o700, parents=True, exist_ok=True)
     records = []
     try:
         scenarios = {"real": (real, ()), "fixtures": (injected, ("--fixtures",)), "child": (active_child, ())}
+        if args.mode in ("appearance", "both"):
+            appearance_preferences(args.app.resolve(), records)
         if args.mode in ("charts", "both"):
             chart_preferences(args.app.resolve(), records)
         if args.mode in ("themes", "both"):
