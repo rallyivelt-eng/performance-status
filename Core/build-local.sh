@@ -11,8 +11,8 @@ build="$(cd "$1" && pwd)"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 options=(-O -swift-version 6 -enable-experimental-feature CheckImplementationOnly)
 if [[ "${2:-}" == "--testing" ]]; then options+=(-enable-testing); fi
-xcrun clang -O2 -isysroot "$sdk" -c "$root/Collectors/Native/LocalCounters.c" -o "$build/LocalCounters.o"
-xcrun swiftc "${options[@]}" -sdk "$sdk" -I "$root/Collectors/Native" \
+xcrun clang ${PS_BUILD_TARGET:+-target "$PS_BUILD_TARGET"} -O2 -isysroot "$sdk" -c "$root/Collectors/Native/LocalCounters.c" -o "$build/LocalCounters.o"
+xcrun swiftc ${PS_BUILD_TARGET:+-target "$PS_BUILD_TARGET"} "${options[@]}" -sdk "$sdk" -I "$root/Collectors/Native" \
     -emit-library -static -emit-module -module-name PerformanceStatusCore \
     -emit-module-path "$build/PerformanceStatusCore.swiftmodule" \
     "$root"/Core/*.swift "$root"/Collectors/*.swift "$build/LocalCounters.o" -o "$build/libPerformanceStatusCore.a"

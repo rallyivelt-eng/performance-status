@@ -11,7 +11,7 @@ trap 'rm -rf "$stage" "$scratch"' EXIT
 app="$stage/PerformanceStatus.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$scratch/AppIcon.iconset"
 "$root/Core/build-local.sh" "$scratch"
-xcrun swiftc -O -swift-version 6 -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+xcrun swiftc ${PS_BUILD_TARGET:+-target "$PS_BUILD_TARGET"} -O -swift-version 6 -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
     -I "$scratch" -L "$scratch" -lPerformanceStatusCore \
     "$root"/App/*.swift "$root"/Views/*.swift -o "$app/Contents/MacOS/PerformanceStatus"
 plist="$app/Contents/Info.plist"
