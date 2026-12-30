@@ -1,84 +1,94 @@
-# Performance Status
+<p align="center">
+  <img src="docs/images/app-icon.png" width="96" height="96" alt="Performance Status 应用图标">
+</p>
 
-macOS 原生本机性能监控。主窗与菜单栏共用一次约 1 Hz 采样。默认启动使用本机真实数据，应用无需管理员权限或网络连接。
+<h1 align="center">Performance Status</h1>
 
-## 构建与打开
+<p align="center">
+  在 Mac 菜单栏查看 CPU、内存、磁盘和网络，打开主窗口回看最近 60 秒的变化。
+</p>
 
-在本目录运行以下命令。需要本机 Xcode 工具链和 macOS SDK，已验证环境为 macOS 27.3 arm64、Xcode 27.0。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#定制菜单栏">定制菜单栏</a> ·
+  <a href="#常用操作">常用操作</a> ·
+  <a href="#读懂数据">读懂数据</a> ·
+  <a href="docs/testing.md">开发与测试</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+    <img src="docs/images/dashboard-light.png" width="900" alt="主窗口显示 CPU 与内存趋势、磁盘已用和可用空间、读写速度及网络收发速度">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="docs/images/dashboard-light.png">浅色主窗口</a> ·
+  <a href="docs/images/dashboard-dark.png">深色主窗口</a>
+</p>
+
+Performance Status 使用 SwiftUI 和 AppKit 构建。主窗口和菜单栏共用本机采样数据，常用指标约每秒更新一次。无需登录、联网或管理员权限。主题和显示偏好保存在当前 Mac，性能历史仅保留在内存中。
+
+## 快速开始
+
+目前提供源码构建。准备一台安装了 Xcode 和 macOS SDK 的 Mac，在终端运行以下命令。已验证的环境为 Apple Silicon、macOS 27.3、Xcode 27.0。
 
 ```sh
+git clone https://github.com/rallyivelt-eng/performance-status.git
+cd performance-status
 ./build-local.sh
 open build/Release/PerformanceStatus.app
 ```
 
-脚本从源文件编译采集静态模块和原生应用，生成应用图标，并对本地应用做临时签名验证。可用 `./build-local.sh /本地/输出目录` 指定产物位置，适合独立副本验证。
+第一次打开时，菜单栏默认显示 **CPU 和内存**。速率需要连续两次采样，刚启动时显示「采样中」是正常现象。以后可以直接在 Finder 中双击 `build/Release/PerformanceStatus.app`。
 
-工程保留共享 `PerformanceStatus` 与 `PerformanceStatusCore` scheme。当前 Mac 的 `xcodebuild` 加载 `IDESimulatorFoundation` 时因缺少 `CoreSimulator.framework` 退出，scheme 已静态核对。上述脚本是本机已运行的构建路径。
+## 定制菜单栏
 
-## 主题颜色
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
+    <img src="docs/images/status-light.png" width="360" alt="透明菜单栏上的 CPU 折线、内存占比环、磁盘读写条和网络双向线">
+  </picture>
+</p>
 
-- 点主窗口顶部的主题名称或按 `⌘,` 打开「显示设置」。主窗口和菜单栏各有极光、冰川、星云、日落、樱霞、青林六种配色。主窗口和详情面板跟随 macOS 切换浅深色。
-- 菜单栏默认跟随主窗口。点顶部实时读数，在弹窗「菜单栏主题」中直接选色即可单独配色，点「跟随主窗」恢复联动。主题立即生效，重启后保留，不改变指标选择或刷新间隔。
-- 顶部菜单栏为透明背景，默认只显示小图标与文字。图标及统计图使用所选主题色，数字随菜单栏深浅调整。可通过 `./ClientTests/run-local.py --mode themes` 在隔离偏好中验证。
+1. 点击菜单栏的实时读数，在 **「菜单栏显示」** 里勾选一到四项。想节省空间，可以只选 CPU 和内存，两项会在同一列上下排列。
+2. 默认只显示图标和文字。在 **「显示统计图」** 里勾选某一项，图表就会替换它的图标，数值仍然保留。悬停可查看图表说明。
+3. 按 `⌘,` 打开 **「显示设置」**，从极光、冰川、星云、日落、樱霞、青林中选择。菜单栏可以单独配色，点「跟随主窗」可恢复联动。
+4. 在 **「显示项目」** 里开启交换空间、电池与供电或 CPU 占用前五的进程。隐藏某个模块也会隐藏它的菜单栏读数，重新开启后会恢复原来的选择。
 
-## 菜单栏统计图
+| 菜单栏详情与图表开关 | 主题与显示设置 |
+| :---: | :---: |
+| <img src="docs/images/menu.png" width="306" alt="在菜单栏弹窗中勾选指标并开启统计图"> | <img src="docs/images/settings.png" width="350" alt="在显示设置中选择主窗口主题、菜单栏配色和显示项目"> |
 
-点击顶部实时读数，或按 `⌘,` 进入显示设置。先选指标，再勾选下方对应的「显示统计图」选项。图表会替换该指标的小图标，数值保留。也可以一键开启或关闭当前所选指标的图表。开关保存在本机，隐藏指标时保留选择。图表只影响顶部菜单栏。
+## 常用操作
 
-| 指标 | 图表 | 读法 |
-|---|---|---|
-| CPU | 折线 | 最近 60 秒的全机使用率，纵轴为 0–100% |
-| 内存 | 占比环 | 当前估算占用占物理内存的比例 |
-| 磁盘 | 读写条 | 上读下写，用较快方向作为满长比较当前读写速度，缺一方向时显示图标 |
-| 网络 | 双向线 | 最近 60 秒上收下发，共用速率刻度 |
+| 想要做什么 | 操作 |
+| --- | --- |
+| 收起窗口并继续监控 | 点黄色最小化、红色关闭、窗口内「退出」，或按 `⌘M`、`⌘W` |
+| 恢复主窗口 | 点击菜单栏读数 →「打开主窗口」，也可以点 Dock 图标或在应用内按 `⌘1` |
+| 调整显示设置 | 点击齿轮或按 `⌘,` |
+| 停止采样并退出应用 | 选择「完全退出」或按 `⌘Q` |
 
-缺少有效读数时回到图标和状态文字。悬停可查看图表说明。用 `./ClientTests/run-local.py --mode charts` 可独立验证图表偏好和异常状态。
+> **窗口内的「退出」只会收起主窗口。** 如果菜单栏空间不足，看不到读数，可以从 Dock 或 Finder 重新打开应用，再减少勾选的指标。
 
-## 窗口与读数
+## 读懂数据
 
-- 黄色最小化、关闭窗口、⌘M、⌘W 或窗内「退出」均收起窗口。提示保留三秒，采样继续。菜单栏「打开主窗口」、Dock 或再次打开应用可恢复同一窗口。
-- 点菜单栏读数，在「菜单栏显示」中分别勾选 CPU、内存、磁盘、网络，也可以在「显示设置」中调整。收起主窗后仍会刷新所选读数。CPU 和内存同时勾选时上下排列，共用一列。磁盘读写、网络收发各分两行。悬停可查看完整读数。再次点击可取消，至少保留一项。首次使用默认显示 CPU 和内存。旧版已选指标会保留，并搭配 CPU（原选 CPU 则搭配内存）。此后按本机保存的组合恢复。暂时隐藏模块会隐藏相应缩略内容，全部隐藏时保留设置入口。详情中的「完全退出」、应用菜单或 ⌘Q 可结束进程。
-- CPU 为所有逻辑核归一后的占用百分比，精度受实际累计 tick 量化粒度约束。内存为物理总量减去空闲和 inactive 页所占字节的估算，单位 GiB。
-- 磁盘容量属于启动数据卷所在 APFS 共享容器，显示已用与未分配空间，容量约每 5 秒尝试刷新，满 10 秒失效。物理整盘读写单独列出。
-- 速度是相邻有效采样之间的平均值，有效间隔为大于 0 且不超过 3 秒，使用十进制速率单位。网络只统计活动的物理网口，每轮重新识别。新网卡加入后的首个样本建立基线，下一次采样开始显示合计收发速度。
-- 在主窗口、菜单栏详情或按 ⌘, 可打开显示设置。七项内容可以分别隐藏，偏好保存在当前 Mac。全部隐藏后仍可从菜单栏重新打开设置。
-- 交换空间显示系统当前已用与分配总量（GiB）；电池显示电量、充电状态及实际供电来源。CPU 排行显示此用户可读取的前五个进程，按连续两次观测的 CPU 时间差排序，单个逻辑核为 100%。新增项目按显示需要采集；进程榜约每 2 秒更新，交换空间与电源约每 10 秒更新。
-- 界面跟随系统外观、降低透明度和提高对比度。读数及趋势使用直接更新，减少动态效果时也无需播放过渡。趋势保留 60 秒以内的有效样本，错误或缺样处断开。
+| 指标 | 菜单栏图表 | 怎么看 |
+| --- | --- | --- |
+| CPU | 折线 | 最近 60 秒的全机使用率。所有逻辑核心合计为 100%。 |
+| 内存 | 占比环 | 显示估算的内存使用率。计算时扣除空闲页和非活跃页，结果可能与「活动监视器」不同。 |
+| 磁盘 | 读写条 | 上读下写。以当前较快的方向为满长，比较两者速度。实际吞吐量看旁边的数值。 |
+| 网络 | 双向线 | 上收下发。两条线共用同一速率刻度，展示最近 60 秒活动物理网口的流量。 |
 
-## 开发侧验证
+**磁盘空间和读写速度的统计范围不同。** 已用与可用空间来自启动数据卷所在的 APFS 共享容器，可用空间不含可清除空间。读写速度统计承载启动盘的整块物理设备，包括其他卷和后台活动。
 
-```sh
-./CoreTests/run-local.sh
-./ClientTests/run-local.py
-```
+**进程 CPU 占用可以超过 100%。** 进程榜按单个逻辑核心为 100% 计量。一个进程同时占用多个核心时，数值可能高于 100%。
 
-单独运行 `./ClientTests/run-local.py --mode settings` 可复验七项显示、全隐藏入口、紧凑指标回退和重启恢复。测试使用独立的临时偏好域，不覆盖当前用户的选择。
+**各项指标的刷新频率不同。** 磁盘容量约每 5 秒刷新，进程榜约每 2 秒刷新，交换空间和供电信息约每 10 秒刷新。切换网络或从睡眠中唤醒后，速率会重新采样。缺失的读数不会当成零，趋势线会在缺口处断开。
 
-验证扩展指标的 PID 复用、排序、实际供电/交换空间与关闭采集行为：
+## 更新与开发
 
-```sh
-probe_dir="$(mktemp -d)"
-swiftc -O -swift-version 6 -parse-as-library App/AdditionalMetrics.swift ClientTests/AdditionalMetricsTests.swift -o "$probe_dir/ResourceProbe"
-"$probe_dir/ResourceProbe"
-```
+在仓库目录内运行 `git pull --ff-only` 获取更新。先用 `⌘Q` 完全退出旧版，再运行 `./build-local.sh`，重新打开生成的应用。
 
-客户端测试会打开候选，并检查真实窗口、菜单以及同一应用中的注入分支，以及运行容量子进程期间的退出和回收。需要仅本应用截图时，在具备截取窗口条件的桌面会话运行：
-
-```sh
-evidence="$(mktemp -d)"
-./ClientTests/run-local.py --captures "$evidence" --evidence "$evidence/observations.jsonl"
-```
-
-运行 `./ClientTests/run-local.py --mode multi` 可在独立偏好域验证旧版迁移、多选、最小化刷新、显隐和重启恢复。
-
-### 同候选 QA 管道
-
-`ClientTests/run-local.py` 提供可复用的测试宿主和命令示例。测试宿主通过 `subprocess.Popen` 为应用可执行文件继承匿名 stdin/stdout 管道，再传入 `--qa`。每个输入命令独占一行，输出为 JSONL。独立测试可在宿主侧保存简短记录。默认启动不启用管道、文件记录或注入。格式包括 `attempt`、`busy`、`endpoint`、`publish`、`present`、生命周期和 `usage`。端点硬件身份为会话内临时别名。观察值的 `dropped` 计数非零时应重取缺失证据。
-
-- `--qa` 默认仍采真实系统。额外加 `--fixtures` 后，原生窗口和同一采样器处理明确标记的固定输入。
-- `--qa --usage-only` 关闭详细端点与界面记录，保留真实采集及按需 `usage`，用于采样自身和已回收子进程的累计 CPU 秒数及应用 footprint。前台、仅菜单栏及详情状态分别截取两端测量。终止命令为 `quit`。
-- 测试主题和尺寸命令为 `light`、`dark`、`system`、`minimum`、`default`。主题仅作用于候选进程。窗口位置和编号可用 `inspect` 获取。
-- `settings` / `close-settings` 打开或关闭显示设置；`hide-<id>` / `show-<id>` 对应 `cpu`、`memory`、`disk`、`network`、`swap`、`battery`、`processes`。显式 QA 模式下，`inspect-extras` 只输出额外指标状态和匿名 CPU 数值；`capture-status` 可将已呈现的应用原生控件导出到宿主指定的 `PS_QA_CAPTURE_DIRECTORY`。
-- 生命周期命令为 `minimize`、`close`、`hide`、`restore`、`reopen`、`menu`、`dismiss-menu`、`quit`、`sleep`、`wake`。可用 `conceal-status`、`reveal-status`、`fail-register`、`allow-register`、`fail-receipt`、`allow-receipt` 注入呈现状态。
-- `freeze`、`unfreeze` 停止和恢复采样循环推进。冻结时用 `boundary-3s`、`boundary-over-3s`、`boundary-capacity` 注入投影时刻，观察 CPU 源样本恰好 3 秒、超过 1 纳秒及容量样本满 10 秒。正常模式仍使用独立计时器。
-- `capacity-hang`、`capacity-timeout`、`capacity-error`、`capacity-normal` 只影响容量源；`capacity-hang` 会占住容量源槽位，释放后返回故意过期的结果。带 `--fixtures` 时另外支持 `values-long`、`values-zero`、`values-mixed`、`values-denied`、`disk-read-error`、`links-empty`、`links-change`。
+[开发与测试指南](docs/testing.md) 包含构建方式、核心单元测试、真实数据验证、界面截图和异常场景复测方法。
