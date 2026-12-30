@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8fbff">
+<title>Performance Status · Mac 菜单栏性能监控</title>
+<meta name="description" content="在 Mac 菜单栏实时查看 CPU、内存、磁盘和网络，回看 60 秒趋势。原生应用，数据留在本机。下载 Apple Silicon 免费预览版。">
+<link rel="canonical" href="https://rallyivelt-eng.github.io/performance-status/">
+<meta property="og:title" content="Performance Status · 看清 Mac 的每一次脉动">
+<meta property="og:description" content="菜单栏实时读数、60 秒趋势与六套配色。下载 macOS 免费预览版。">
+<meta property="og:image" content="https://rallyivelt-eng.github.io/performance-status/images/dashboard-light.png">
+<link rel="icon" href="images/app-icon.png">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body id="top">
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.05 12.54c-.04-3.01 2.46-4.47 2.57-4.54-1.41-2.06-3.6-2.34-4.37-2.37-1.84-.19-3.62 1.1-4.56 1.1-.96 0-2.41-1.08-3.97-1.05-2 .03-3.86 1.19-4.89 2.99-2.11 3.65-.54 9.01 1.48 11.95 1.01 1.44 2.19 3.05 3.73 2.99 1.52-.06 2.08-.96 3.91-.96 1.81 0 2.34.96 3.92.92 1.62-.02 2.65-1.44 3.62-2.9 1.17-1.65 1.64-3.29 1.66-3.37-.04-.01-3.06-1.17-3.1-4.76ZM14.06 3.69C14.88 2.65 15.45 1.24 15.29 0c-1.2.05-2.7.84-3.56 1.85-.76.89-1.45 2.37-1.27 3.65 1.35.1 2.73-.68 3.6-1.81Z"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.25.79-.56v-2.18c-3.23.7-3.91-1.37-3.91-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.04 1.78 2.73 1.27 3.4.97.1-.75.41-1.27.74-1.56-2.58-.29-5.29-1.29-5.29-5.74 0-1.27.46-2.31 1.2-3.12-.12-.29-.52-1.48.12-3.08 0 0 .97-.32 3.19 1.19a11.05 11.05 0 0 1 5.81 0c2.22-1.51 3.19-1.19 3.19-1.19.64 1.6.24 2.79.12 3.08.74.81 1.19 1.85 1.19 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.15v3.22c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14.3A9 9 0 0 1 9.7 3.5a9 9 0 1 0 10.8 10.8Z"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></symbol>
+</svg>
+<a class="skip" href="#main">跳到正文</a>
+<header id="header"><div class="wrap nav">
+<a class="brand" href="#top"><img src="images/app-icon.png" width="42" height="42" alt="">Performance Status</a>
+<nav id="sections" aria-label="页面导航">
+<a href="#overview">功能概览</a><a href="#lab">菜单栏体验</a><a href="#install">安装指南</a>
+</nav>
+<div class="actions">
+<a class="git" href="https://github.com/rallyivelt-eng/performance-status" aria-label="在 GitHub 查看源码"><svg><use href="#github"/></svg></a>
+<a class="btn small" href="#install"><svg><use href="#download"/></svg>免费下载</a>
+<button id="toggle-nav" aria-label="展开导航" aria-expanded="false" aria-controls="sections"><i></i><i></i></button>
+</div>
+</div><div class="scroll-line"></div></header>
+<main id="main">
+<section class="hero" aria-labelledby="headline">
+<div class="sky" aria-hidden="true"><div class="dots"></div><canvas id="waves"></canvas></div>
+<div class="hero-copy wrap">
+<a class="version" href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview"><span></span>v1.0 免费预览版<svg><use href="#external"/></svg></a>
+<h1 id="headline">看清 Mac 的每一次脉动</h1>
+<p>在菜单栏实时查看 CPU、内存、磁盘和网络，<br class="mobile">展开窗口回看最近 60 秒的变化。</p>
+<div class="cta"><a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
+<a class="btn outline" href="#install">安装指南<svg><use href="#down"/></svg></a></div>
+<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> <a href="#safety">未公证，首次打开须知</a></div>
+</div>
+<div class="window" id="overview">
+<div class="window-bar"><span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span><span>Performance Status</span>
+<div class="mode" role="group" aria-label="预览窗口配色">
+<button aria-label="预览浅色窗口" aria-pressed="true" data-mode="light"><svg><use href="#sun"/></svg></button>
+<button aria-label="预览深色窗口" aria-pressed="false" data-mode="dark"><svg><use href="#moon"/></svg></button></div></div>
+<div class="screens">
+<img src="images/dashboard-light.png" fetchpriority="high" width="1800" height="1360" alt="浅色主窗口的实机截图，展示四项指标和趋势">
+<img src="images/dashboard-dark.png" loading="lazy" width="1800" height="1360" alt="深色主窗口的实机截图，展示四项指标和趋势" aria-hidden="true">
+</div>
+</div>
+<div class="wrap highlights">
+<div><svg viewBox="0 0 28 28"><path d="M2 14h6l3-9 5 18 4-12 2 3h4"/></svg><h2>约每秒更新</h2><p>看负载如何变化，分清瞬间的尖峰和持续的高占用。</p></div>
+<div><svg viewBox="0 0 28 28"><path d="M4 4v6h6M4.6 9.5a10 10 0 1 1-.2 8M14 8v6l4 3"/></svg><h2>60 秒趋势</h2><p>刚才卡了一下？打开主窗口，对照同一时段的 CPU 和磁盘活动。</p></div>
+<div><svg viewBox="0 0 28 28"><path d="M14 3 4.5 7v7q0 7 9.5 11 9.5-4 9.5-11V7Z"/><path d="m10 14 3 3 5-6"/></svg><h2>数据留在本机</h2><p>无需登录，离线可用。趋势数据只保存在内存中，退出即清空。</p></div>
+</div>
+</section>
+<section id="lab"><div class="wrap split">
+<div class="intro">
+<h2>你的菜单栏，<br>只看你关心的。</h2>
+<p>单独勾选常用指标，给它们配上合适的图表。收起主窗口，读数依然实时更新。</p>
+<div class="choices" role="group" aria-label="预览指标，可多选">
+<button data-key="cpu" aria-pressed="true">CPU</button><button data-key="ram" aria-pressed="true">内存</button>
+<button data-key="disk" aria-pressed="false">磁盘</button><button data-key="net" aria-pressed="false">网络</button>
+</div>
+<label class="switch"><input type="checkbox" role="switch" id="charts" checked><span></span>显示统计图</label>
+<p id="hint" aria-live="polite">CPU 折线显示负载变化，内存占比环显示已用比例。</p>
+</div>
+<div class="playground" id="playground">
+<noscript><img src="images/menu.png" width="340" alt="菜单栏详情和指标选择"><p>启用 JavaScript 可以预览不同的指标和主题。</p></noscript>
+<div class="island">
+<div class="mockbar"><svg><use href="#apple"/></svg><span>访达</span><div class="micro" id="micro" aria-label="示例读数"></div><time>10:24</time></div>
+<div class="sample" id="sample"></div>
+<div class="example">交互演示 · 示例数据</div>
+</div>
+<div class="swatches" role="group" aria-label="预览菜单栏主题"><strong id="color-name">极光</strong></div>
+</div>
+</div></section>
+<section class="wrap installation" id="install">
+<div class="install-copy"><h2>把它装进你的 Mac</h2>
+<p>Performance Status 1.0 免费预览版</p>
+<a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
+<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> DMG · 2.7 MB</div>
+<div class="sign-note">未经 Apple 公证 · <a href="#safety">首次打开可能受阻</a></div>
+<a href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview" class="text-link">版本说明与校验文件 <svg><use href="#external"/></svg></a>
+</div>
+<div class="guide">
+<ol>
+<li><h3>打开下载的 DMG</h3><p>双击安装镜像，找到 PerformanceStatus 和 Applications 文件夹。</p></li>
+<li><h3>拖入「应用程序」</h3><p>将应用拖到 Applications，复制完成后推出磁盘镜像。更新前请先按 ⌘Q 退出旧版。</p></li>
+<li><h3>从「应用程序」启动</h3><p>点击顶部读数设置指标与主题。关闭窗口会继续监控，按 ⌘Q 可完全退出。</p></li>
+</ol>
+<div class="notice" id="safety"><strong>首次打开须知</strong><p>预览版仅有临时签名，未经 Apple 公证。macOS 默认安全检查会拦截此版本。请先核对来源和校验值，确认信任后再参阅 <a href="https://support.apple.com/zh-cn/102445">Apple 官方说明</a>。如提示损坏或存在恶意软件，请勿运行。</p></div>
+<details><summary>如何校验下载文件？</summary>
+<p>在终端运行下方命令，将输出与此版本的 SHA-256 逐位比较。</p>
+<code>shasum -a 256 ~/Downloads/PerformanceStatus-1.0-Preview-arm64.dmg</code>
+<div class="digest"><code id="hash">7c6fc7bdc8aed3f7e83e645c84caac76e51f571e379eb00eef48db673b49b2b4</code><button id="copy-hash" aria-label="复制 SHA-256"><svg><use href="#copy"/></svg></button></div><span id="copy-feedback" role="status"></span></details>
+<details><summary>我的 Mac 可以使用吗？</summary><p>此版本面向 Apple 芯片的 Mac，构建目标为 macOS 14 或更高版本，已在 macOS 27.3 测试。可在苹果菜单的「关于本机」查看芯片与系统版本。Intel Mac 暂不提供安装包。</p></details>
+<details><summary>还可以监控哪些内容？</summary><p>按 ⌘, 打开「显示设置」，可以添加交换空间、电池与供电，以及 CPU 占用最高的五个可读取进程。菜单栏支持 CPU、内存、磁盘和网络四项。</p></details>
+</div></section>
+</main>
+<footer><div class="wrap"><a class="brand" href="#top"><img src="images/app-icon.png" width="34" height="34" alt="">Performance Status</a><a href="https://github.com/rallyivelt-eng/performance-status">GitHub 源码 <svg><use href="#external"/></svg></a><a href="#top">回到顶部 ↑</a></div></footer>
+</body>
+</html>

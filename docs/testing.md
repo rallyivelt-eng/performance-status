@@ -63,3 +63,9 @@ evidence="$(mktemp -d)"
 `./CoreTests/run-local.sh --budget` 可运行采集模块的短时开销测试。它不包含界面开销。测量完整应用时，请分别记录前台和仅菜单栏状态，并将应用自身与已回收的子进程 CPU 用时相加。
 
 截图前可隐藏进程排行。公开测试记录或图片前，请检查应用名称、用户名、文件路径和设备信息。
+
+## 打包预览版
+
+在仓库根目录运行 `./scripts/package-preview.sh`。脚本指定 `arm64-apple-macosx14.0` 目标，生成带 Applications 快捷方式的只读 DMG 和 SHA-256 校验文件，默认输出到 `build/distribution/`。重复构建请传入新目录。脚本使用临时签名，未接入 Developer ID 或 Apple 公证，也不会自动发布。
+
+官网由 GitHub Pages 从 `main` 分支的 `docs/` 目录发布。安装文件位于 GitHub Releases。更新版本时须同步官网和 README 中的下载地址、系统要求、文件大小、校验值及签名状态。

@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://rallyivelt-eng.github.io/performance-status/">官方网站</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#定制菜单栏">定制菜单栏</a> ·
   <a href="#常用操作">常用操作</a> ·
@@ -32,7 +33,17 @@ Performance Status 使用 SwiftUI 和 AppKit 构建。主窗口和菜单栏共�
 
 ## 快速开始
 
-目前提供源码构建。准备一台安装了 Xcode 和 macOS SDK 的 Mac，在终端运行以下命令。已验证的环境为 Apple Silicon、macOS 27.3、Xcode 27.0。
+### 下载安装
+
+[下载 1.0 免费预览版（DMG）](https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg) · [版本说明与 SHA-256](https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview)
+
+安装包面向 Apple Silicon Mac，最低部署目标为 macOS 14.0。请打开 DMG，将 PerformanceStatus 拖入 Applications，推出镜像后从「应用程序」启动。更新前先按 `⌘Q` 退出旧版。
+
+> **预览版未经 Apple 公证。** 应用仅有本地临时签名，未通过 Gatekeeper 默认检查，浏览器下载后可能被拦截。请核对来源和文件校验值，确认信任后再参阅 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)。也可以选择在本机构建。
+
+### 从源码构建
+
+准备一台安装了 Xcode 和 macOS SDK 的 Mac，在终端运行以下命令。已验证环境为 Apple Silicon、macOS 27.3、Xcode 27.0。
 
 ```sh
 git clone https://github.com/rallyivelt-eng/performance-status.git
