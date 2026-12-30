@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://rallyivelt-eng.github.io/performance-status/">官方网站</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="#选择外观与背景">外观与背景</a> ·
   <a href="#定制菜单栏">定制菜单栏</a> ·
   <a href="#常用操作">常用操作</a> ·
   <a href="#读懂数据">读懂数据</a> ·
@@ -35,7 +36,7 @@ Performance Status 使用 SwiftUI 和 AppKit 构建。主窗口和菜单栏共�
 
 ### 下载安装
 
-[下载 1.0 免费预览版（DMG）](https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg) · [版本说明与 SHA-256](https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview)
+[下载 1.1 免费预览版（DMG）](https://github.com/rallyivelt-eng/performance-status/releases/download/v1.1-preview/PerformanceStatus-1.1-Preview-arm64.dmg) · [版本说明与 SHA-256](https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.1-preview)
 
 安装包面向 Apple Silicon Mac，最低部署目标为 macOS 14.0。请打开 DMG，将 PerformanceStatus 拖入 Applications，推出镜像后从「应用程序」启动。更新前先按 `⌘Q` 退出旧版。
 
@@ -53,6 +54,12 @@ open build/Release/PerformanceStatus.app
 ```
 
 第一次打开时，菜单栏默认显示 **CPU 和内存**。速率需要连续两次采样，刚启动时显示「采样中」是正常现象。以后可以直接在 Finder 中双击 `build/Release/PerformanceStatus.app`。
+
+## 选择外观与背景
+
+从 1.1 起，可以单独设置应用外观。点击主窗口右上角的半圆、太阳或月亮，即可选择「跟随系统」「浅色」或「深色」。应用不会修改 macOS 的外观设置。
+
+按 `⌘,` 打开「显示设置」。选「随主题」时，背景和卡片会随主窗口主题变色。也可以固定为素色、薄荷、晴空、紫雾、暖杏、蔷薇或青竹，再单独选择图标与曲线配色。设置窗口和菜单栏弹窗同步切换，顶部透明读数仍按系统菜单栏的明暗显示。重启后保留选择。
 
 ## 定制菜单栏
 

@@ -8,8 +8,8 @@
 <meta name="description" content="在 Mac 菜单栏实时查看 CPU、内存、磁盘和网络，回看 60 秒趋势。原生应用，数据留在本机。下载 Apple Silicon 免费预览版。">
 <link rel="canonical" href="https://rallyivelt-eng.github.io/performance-status/">
 <meta property="og:title" content="Performance Status · 看清 Mac 的每一次脉动">
-<meta property="og:description" content="菜单栏实时读数、60 秒趋势与六套配色。下载 macOS 免费预览版。">
-<meta property="og:image" content="https://rallyivelt-eng.github.io/performance-status/images/dashboard-light.png">
+<meta property="og:description" content="1.1 支持独立浅色、深色与背景配色。在菜单栏查看实时指标，回看最近 60 秒趋势。">
+<meta property="og:image" content="https://rallyivelt-eng.github.io/performance-status/images/dashboard-light.png?v=1.1">
 <link rel="icon" href="images/app-icon.png">
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
@@ -41,10 +41,10 @@
 <section class="hero" aria-labelledby="headline">
 <div class="sky" aria-hidden="true"><div class="dots"></div><canvas id="waves"></canvas></div>
 <div class="hero-copy wrap">
-<a class="version" href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview"><span></span>v1.0 免费预览版<svg><use href="#external"/></svg></a>
+<a class="version" href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.1-preview"><span></span>v1.1 免费预览版 · 全新外观设置<svg><use href="#external"/></svg></a>
 <h1 id="headline">看清 Mac 的每一次脉动</h1>
 <p>在菜单栏实时查看 CPU、内存、磁盘和网络，<br class="mobile">展开窗口回看最近 60 秒的变化。</p>
-<div class="cta"><a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
+<div class="cta"><a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.1-preview/PerformanceStatus-1.1-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
 <a class="btn outline" href="#install">安装指南<svg><use href="#down"/></svg></a></div>
 <div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> <a href="#safety">未公证，首次打开须知</a></div>
 </div>
@@ -54,8 +54,8 @@
 <button aria-label="预览浅色窗口" aria-pressed="true" data-mode="light"><svg><use href="#sun"/></svg></button>
 <button aria-label="预览深色窗口" aria-pressed="false" data-mode="dark"><svg><use href="#moon"/></svg></button></div></div>
 <div class="screens">
-<img src="images/dashboard-light.png" fetchpriority="high" width="1800" height="1360" alt="浅色主窗口的实机截图，展示四项指标和趋势">
-<img src="images/dashboard-dark.png" loading="lazy" width="1800" height="1360" alt="深色主窗口的实机截图，展示四项指标和趋势" aria-hidden="true">
+<img src="images/dashboard-light.png?v=1.1" fetchpriority="high" width="1800" height="1360" alt="浅色主窗口的实机截图，展示四项指标和趋势">
+<img src="images/dashboard-dark.png?v=1.1" loading="lazy" width="1800" height="1360" alt="深色主窗口的实机截图，展示四项指标和趋势" aria-hidden="true">
 </div>
 </div>
 <div class="wrap highlights">
@@ -76,7 +76,7 @@
 <p id="hint" aria-live="polite">CPU 折线显示负载变化，内存占比环显示已用比例。</p>
 </div>
 <div class="playground" id="playground">
-<noscript><img src="images/menu.png" width="340" alt="菜单栏详情和指标选择"><p>启用 JavaScript 可以预览不同的指标和主题。</p></noscript>
+<noscript><img src="images/menu.png?v=1.1" width="340" alt="菜单栏详情和指标选择"><p>启用 JavaScript 可以预览不同的指标和主题。</p></noscript>
 <div class="island">
 <div class="mockbar"><svg><use href="#apple"/></svg><span>访达</span><div class="micro" id="micro" aria-label="示例读数"></div><time>10:24</time></div>
 <div class="sample" id="sample"></div>
@@ -87,24 +87,25 @@
 </div></section>
 <section class="wrap installation" id="install">
 <div class="install-copy"><h2>把它装进你的 Mac</h2>
-<p>Performance Status 1.0 免费预览版</p>
-<a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.0-preview/PerformanceStatus-1.0-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
-<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> DMG · 2.7 MB</div>
+<p>Performance Status 1.1 免费预览版</p>
+<a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.1-preview/PerformanceStatus-1.1-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
+<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> DMG · 1.7 MB</div>
 <div class="sign-note">未经 Apple 公证 · <a href="#safety">首次打开可能受阻</a></div>
-<a href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.0-preview" class="text-link">版本说明与校验文件 <svg><use href="#external"/></svg></a>
+<a href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.1-preview" class="text-link">版本说明与校验文件 <svg><use href="#external"/></svg></a>
 </div>
 <div class="guide">
 <ol>
 <li><h3>打开下载的 DMG</h3><p>双击安装镜像，找到 PerformanceStatus 和 Applications 文件夹。</p></li>
 <li><h3>拖入「应用程序」</h3><p>将应用拖到 Applications，复制完成后推出磁盘镜像。更新前请先按 ⌘Q 退出旧版。</p></li>
-<li><h3>从「应用程序」启动</h3><p>点击顶部读数设置指标与主题。关闭窗口会继续监控，按 ⌘Q 可完全退出。</p></li>
+<li><h3>从「应用程序」启动</h3><p>点击主窗口的太阳或月亮切换明暗。按 ⌘, 选择背景和主题色，按 ⌘Q 完全退出。</p></li>
 </ol>
 <div class="notice" id="safety"><strong>首次打开须知</strong><p>预览版仅有临时签名，未经 Apple 公证。macOS 默认安全检查会拦截此版本。请先核对来源和校验值，确认信任后再参阅 <a href="https://support.apple.com/zh-cn/102445">Apple 官方说明</a>。如提示损坏或存在恶意软件，请勿运行。</p></div>
 <details><summary>如何校验下载文件？</summary>
 <p>在终端运行下方命令，将输出与此版本的 SHA-256 逐位比较。</p>
-<code>shasum -a 256 ~/Downloads/PerformanceStatus-1.0-Preview-arm64.dmg</code>
-<div class="digest"><code id="hash">7c6fc7bdc8aed3f7e83e645c84caac76e51f571e379eb00eef48db673b49b2b4</code><button id="copy-hash" aria-label="复制 SHA-256"><svg><use href="#copy"/></svg></button></div><span id="copy-feedback" role="status"></span></details>
+<code>shasum -a 256 ~/Downloads/PerformanceStatus-1.1-Preview-arm64.dmg</code>
+<div class="digest"><code id="hash">d5ac12c7a7ab39c117ae3fa869082411f74b8c76273853e44cf66dba208e173d</code><button id="copy-hash" aria-label="复制 SHA-256"><svg><use href="#copy"/></svg></button></div><span id="copy-feedback" role="status"></span></details>
 <details><summary>我的 Mac 可以使用吗？</summary><p>此版本面向 Apple 芯片的 Mac，构建目标为 macOS 14 或更高版本，已在 macOS 27.3 测试。可在苹果菜单的「关于本机」查看芯片与系统版本。Intel Mac 暂不提供安装包。</p></details>
+<details><summary>如何在深色系统中使用浅色窗口？</summary><p>在主窗口右上角点击太阳，或在「显示设置」中选择「浅色」。背景可跟随主题，也可固定为素色、薄荷、晴空、紫雾、暖杏、蔷薇或青竹。菜单栏仍可单独配色。<a class="text-link" href="images/settings.png?v=1.1">查看外观设置截图 ↗</a></p></details>
 <details><summary>还可以监控哪些内容？</summary><p>按 ⌘, 打开「显示设置」，可以添加交换空间、电池与供电，以及 CPU 占用最高的五个可读取进程。菜单栏支持 CPU、内存、磁盘和网络四项。</p></details>
 </div></section>
 </main>
