@@ -1,0 +1,1 @@
+module PerformanceNative { header "LocalCounters.h" export * }

@@ -1,0 +1,25 @@
+# Generated app, test captures and compiler output
+/build/
+.build/
+DerivedData/
+*.xcresult
+*.dSYM/
+*.app/
+
+# User-specific files
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+__pycache__/
+*.py[cod]
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
