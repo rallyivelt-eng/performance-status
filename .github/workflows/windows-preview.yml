@@ -1,0 +1,61 @@
+name: Verify Windows preview
+on:
+  push:
+    branches: [feature/windows-client]
+    paths: ['.github/workflows/windows-preview.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify-release:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Check both public assets against the release build
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview'
+          $hashes = @{
+            'Setup.exe' = '92ac350a69a381c9a53e25acc36dc9155aedfd2ea727c2947368c53cfbd638e7'
+            'Portable.zip' = 'a68d72a1dd6befd0d6985b89e8f50dcc06fa8ba20d3bf66855f96146ea5e55ad'
+          }
+          foreach ($name in $hashes.Keys) {
+            Invoke-WebRequest "$base/PerformanceStatus-0.1.0-Windows-x64-$name" -OutFile $name -MaximumRetryCount 3
+            if ((Get-FileHash $name).Hash -ne $hashes[$name]) { throw "Bad digest $name" }
+          }
+          Expand-Archive Portable.zip -DestinationPath portable
+          if ((Get-FileHash portable\PerformanceStatus\PerformanceStatus.exe).Hash -ne 'c50f2a3a2918769b29a984176e2f41d7f5862a3e94bbb4aab3297f555c96fbd9') { throw 'Bad program digest' }
+      - name: Probe CPU, memory and volume on the hosted Windows machine
+        shell: pwsh
+        run: |
+          $p = Start-Process .\portable\PerformanceStatus\PerformanceStatus.exe -ArgumentList '--probe sample.jsonl' -PassThru
+          if (!$p.WaitForExit(35000) -or $p.ExitCode -ne 0) { throw 'Probe failed' }
+          $rows = @(Get-Content sample.jsonl | ForEach-Object { ConvertFrom-Json -InputObject $_ })
+          if ($rows.Count -ne 15 -or ($rows[-1].seq - $rows[0].seq) -lt 13) { throw 'Unexpected sequence' }
+          foreach ($key in 'cpu_pct','memory_pct','total_bytes','free_bytes','read_bps','write_bps','receive_bps','send_bps') {
+            $valid = @($rows | Where-Object { $_.$key -is [ValueType] -and $_.$key -ge 0 })
+            Write-Host "$key $($valid.Count)/15 valid samples"
+            if ($key -notlike '*_bps' -and $valid.Count -lt 10) { throw "Missing $key" }
+          }
+          # Physical disk and adapter mapping can legitimately be unavailable inside a VM.
+          if (@($rows | Where-Object { $_.free_bytes -gt $_.total_bytes }).Count) { throw 'Inconsistent capacity' }
+      - name: Install for the current account, open the dashboard, verify single instance and uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\PerformanceStatus'
+          $app = Join-Path $dir 'PerformanceStatus.exe'
+          if (Test-Path $dir) { throw 'Expected a clean runner' }
+          $install = Start-Process .\Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0 -or (Get-FileHash $app).Hash -ne (Get-FileHash portable\PerformanceStatus\PerformanceStatus.exe).Hash) { throw 'Install failed' }
+          $first = Start-Process $app -PassThru
+          try {
+            Start-Sleep -Seconds 6
+            $first.Refresh()
+            if ($first.HasExited -or $first.MainWindowHandle -eq 0) { throw 'No main window' }
+            Write-Host "Window title $($first.MainWindowTitle)"
+            $again = Start-Process $app -PassThru
+            if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0 -or $first.HasExited) { throw 'Single instance check failed' }
+          } finally {
+            if (!$first.HasExited) { $first.Kill(); $first.WaitForExit() }
+          }
+          $remove = Start-Process (Join-Path $dir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $app)) { throw 'Uninstall failed' }
