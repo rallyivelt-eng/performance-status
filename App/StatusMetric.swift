@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import PerformanceStatusCore
 
 extension ChartGroup {
@@ -53,6 +54,13 @@ extension ChartGroup {
         }
     }
 
+    func chartHint(custom: Bool) -> String {
+        if custom && (self == .disk || self == .network) {
+            return menuLabel + " · 各方向独立显示最近 60 秒的速率趋势"
+        }
+        return chartExplanation
+    }
+
     var chartExplanation: String {
         switch self {
         case .cpu: "CPU · 最近 60 秒使用率，纵轴 0–100%"
@@ -82,9 +90,19 @@ extension ChartGroup {
         return AccentPair.rgb(dark ? pair.dark : pair.light)
     }
 
-    private func drawSymbol(_ rect: NSRect, ink: NSColor) {
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(paletteColors: [ink])) else { return }
+    // Bounded to one tinted glyph per group. Replace it on appearance changes.
+    @MainActor private static var symbols: [ChartGroup: (ink: NSColor, image: NSImage)] = [:]
+
+    @MainActor private func drawSymbol(_ rect: NSRect, ink: NSColor) {
+        let image: NSImage
+        if let cached = Self.symbols[self], cached.ink == ink {
+            image = cached.image
+        } else {
+            guard let symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(paletteColors: [ink])) else { return }
+            Self.symbols[self] = (ink, symbolImage)
+            image = symbolImage
+        }
         let scale = min(rect.width / image.size.width, rect.height / image.size.height)
         let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
         image.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
@@ -120,7 +138,7 @@ extension ChartGroup {
         path.stroke()
     }
 
-    private func drawChart(_ chart: Chart, frame: DisplayFrame, now: UInt64,
+    @MainActor private func drawChart(_ chart: Chart, frame: DisplayFrame, now: UInt64,
                            in box: NSRect, ink: NSColor, other: NSColor) {
         let plot = box.insetBy(dx: 1, dy: 1)
         switch self {
@@ -179,97 +197,195 @@ extension ChartGroup {
         }
     }
 
-    // CPU 和内存共用一列；每个吞吐指标占一列，读写或收发分行。
+    // Share the same shaped line between measurement and drawing. Only static
+    // labels are cached; changing readings never grow the cache.
+    private struct GlyphLine {
+        let line: CTLine
+        let width: CGFloat
+        let baseline: CGFloat
+
+        init(_ string: String, font: NSFont, color: NSColor) {
+            let text = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
+            line = CTLineCreateWithAttributedString(text)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            baseline = (ascent - descent) / 2
+        }
+
+        func draw(_ context: CGContext, x: CGFloat, midY: CGFloat) {
+            context.textPosition = CGPoint(x: x, y: midY - baseline)
+            CTLineDraw(line, context)
+        }
+    }
+
+    private struct LabelKey: Hashable {
+        let label: String
+        let points: CGFloat
+        let dark: Bool
+    }
+    @MainActor private static var labels: [LabelKey: GlyphLine] = [:]
+
+    // The menu bar limits vertical room. The floating panel can grow in both axes.
     private struct Column {
+        var items: [ReadoutItem] = []
         let groups: [ChartGroup]
         let rows: [(label: String, value: String)]
         let textWidth: CGFloat
         let iconWidth: CGFloat
+        var iconSpace: CGFloat { iconWidth > 0 ? iconWidth + 3 : 0 }
     }
 
-    static func summaryImage(_ metrics: [ChartGroup], charts: Set<ChartGroup>, frame: DisplayFrame?,
-                             nowNS: UInt64, theme: MonitorTheme, dark: Bool) -> NSImage {
+    @MainActor static func summaryImage(_ metrics: [ChartGroup], charts: Set<ChartGroup>, frame: DisplayFrame?,
+                             nowNS: UInt64, theme: MonitorTheme, dark: Bool, scale: CGFloat,
+                             style: ReadoutStyle, grid: [ReadoutItem], floating: Bool = false) -> NSImage? {
+        guard !metrics.isEmpty else { return nil }
         let palette = theme.palette
+        let count = style.columnCount(grid.count, floating: floating)
+        let gridRows = count > 0 ? (grid.count + count - 1) / count : 0
+        let inline = style.layout == .inline || gridRows == 1
+        let singleFont = style.fontSize(single: true, floating: floating)
+        let pairFont = style.fontSize(single: false, floating: floating)
+        let gridFont = style.fontSize(single: gridRows == 1, floating: floating)
+        let height: CGFloat = !floating ? 21 : gridRows > 0
+            ? CGFloat(gridRows) * (gridFont + 7) : (inline ? singleFont + 8 : pairFont * 2 + 10)
+        let foreground: NSColor = dark ? .white : .black
         func value(_ field: Field) -> String {
             guard let readout = frame?.fields[field] else { return "采样中" }
             return readout.currentText + readout.currentUnit
         }
-
         var columns: [Column] = []
-        let percentages = metrics.filter { $0 == .cpu || $0 == .memory }
-        if !percentages.isEmpty {
-            let iconWidth: CGFloat = percentages.contains(.cpu) && charts.contains(.cpu) ? 20 : 13
-            let rows = percentages.map { ($0.menuLabel, value($0 == .cpu ? .cpu : .memoryPct)) }
-            if percentages.count == 1 && metrics.count > 1 {
-                // 只有一个百分比时与速率列对齐，避免三选反而比四选更宽。
-                columns.append(Column(groups: percentages, rows: [("", rows[0].0), ("", rows[0].1)], textWidth: 38, iconWidth: iconWidth))
-            } else {
-                columns.append(Column(groups: percentages, rows: rows, textWidth: rows.count == 1 ? 66 : 56, iconWidth: iconWidth))
+        func add(_ groups: [ChartGroup], _ rows: [(String, String)], width: CGFloat, graph: CGFloat) {
+            let hasGraph = groups.contains(where: charts.contains)
+            let icons: CGFloat = style.icons == .text ? 0 : (hasGraph ? graph : 12)
+            let factor = rows.count == 1 ? singleFont / 13 : pairFont / 10
+            let padding: CGFloat = floating ? 6 : 0
+            columns.append(Column(groups: groups, rows: rows, textWidth: ceil(width * factor) + padding,
+                                  iconWidth: ceil(icons * (floating ? 1.35 : 1))))
+        }
+        if count > 0 {
+            // Fill left to right. Each column shares widths and baseline spacing,
+            // including columns whose last row has no cell.
+            for index in 0..<count {
+                let items = stride(from: index, to: grid.count, by: count).map { grid[$0] }
+                let hasChart = items.contains { charts.contains($0.group) }
+                let hasRate = items.contains(where: \.isRate)
+                let textWidth = ceil((hasRate ? 6.55 : 5.55) * gridFont) + (floating ? 5 : 0)
+                let iconWidth: CGFloat = style.icons == .text ? 0 :
+                    (hasChart ? (floating ? 26 : 18) : (floating ? 16 : 12))
+                columns.append(Column(items: items, groups: items.map(\.group),
+                    rows: items.map { ($0.label, value($0.field)) }, textWidth: textWidth, iconWidth: iconWidth))
+            }
+        } else {
+            let percentages = metrics.filter { $0 == .cpu || $0 == .memory }
+            if inline {
+                for group in percentages {
+                    add([group], [(group.menuLabel, value(group == .cpu ? .cpu : .memoryPct))], width: 67, graph: 20)
+                }
+            } else if !percentages.isEmpty {
+                let rows = percentages.map { ($0.menuLabel, value($0 == .cpu ? .cpu : .memoryPct)) }
+                let graph: CGFloat = charts.contains(.cpu) && percentages.contains(.cpu) ? 19 : 13
+                if percentages.count == 1 && metrics.count > 1 {
+                    add(percentages, [("",rows[0].0), ("",rows[0].1)], width: 39, graph: graph)
+                } else {
+                    add(percentages, rows, width: rows.count == 1 ? 67 : 56, graph: graph)
+                }
+            }
+            for group in metrics where group == .disk || group == .network {
+                let disk = group == .disk
+                let first = disk ? "读" : "收", second = disk ? "写" : "发"
+                let a = value(disk ? .diskRead : .netRx), b = value(disk ? .diskWrite : .netTx)
+                if inline {
+                    add([group], [(first, a + "  " + second + " " + b)], width: 172, graph: 23)
+                } else {
+                    add([group], [(first,a), (second,b)], width: 61, graph: disk ? 16 : 18)
+                }
             }
         }
-        if metrics.contains(.disk) {
-            columns.append(Column(groups: [.disk], rows: [("读", value(.diskRead)), ("写", value(.diskWrite))], textWidth: 61, iconWidth: charts.contains(.disk) ? 17 : 13))
-        }
-        if metrics.contains(.network) {
-            columns.append(Column(groups: [.network], rows: [("收", value(.netRx)), ("发", value(.netTx))], textWidth: 61, iconWidth: charts.contains(.network) ? 19 : 13))
-        }
-        let gap: CGFloat = 5
-        let width = columns.reduce(CGFloat.zero) { $0 + $1.textWidth + 2 + $1.iconWidth }
-            + gap * CGFloat(max(0, columns.count - 1))
+        let gap: CGFloat = floating || inline ? 14 : 5
+        let width = columns.reduce(CGFloat.zero) { $0 + $1.textWidth + $1.iconSpace }
+            + gap * CGFloat(columns.count - 1)
         // 透明画布，只绘制前景。按状态按钮所在菜单栏的外观选择字色和主题色。
-        let image = NSImage(size: NSSize(width: width + 5, height: 21), flipped: false) { [columns] bounds in
-            let foreground: NSColor = dark ? .white : .black
+        // Rasterize once per changed frame. AppKit can composite the bitmap
+        // repeatedly without laying out text or retaining the full snapshot.
+        let bounds = NSRect(x: 0, y: 0, width: width + 5, height: height)
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * scale),
+            pixelsHigh: Int(bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+            let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let transform = NSAffineTransform()
+        transform.scale(by: scale)
+        transform.concat()
+        do {
             var x: CGFloat = 2.5
-            for column in columns {
-                for (line, group) in column.groups.enumerated() {
+            for (index, column) in columns.enumerated() {
+                if (floating || inline) && index > 0 {
+                    foreground.withAlphaComponent(0.20).setFill()
+                    NSBezierPath(rect: NSRect(x: x - gap / 2, y: 3, width: 0.5, height: height - 6)).fill()
+                }
+                let rowHeight = height / CGFloat(max(1, gridRows))
+                func center(_ line: Int) -> CGFloat { height - (CGFloat(line) + 0.5) * rowHeight }
+                let iconX = x + (style.side == .left ? 0 : column.textWidth + 3)
+                let textX = x + (style.side == .left ? column.iconSpace : 0)
+                for (line, group) in column.groups.enumerated() where column.iconWidth > 0 {
                     let shared = column.groups.count == 2
-                    let height: CGFloat = shared ? 9.5 : 16
-                    let midY: CGFloat = shared ? (line == 0 ? 15.5 : 5.5) : bounds.midY
-                    let slot = NSRect(x: x, y: midY - height / 2, width: column.iconWidth, height: height)
-                    let ink = group.accent(palette, secondary: false, dark: dark)
+                    let iconHeight = gridRows > 0 ? min(rowHeight - 1, floating ? 21 : 16) : shared ? height / 2 - 1 : min(height - 3, floating ? 24 : 17)
+                    let midY = gridRows > 0 ? center(line) : shared ? (line == 0 ? height * 0.75 : height * 0.25) : bounds.midY
+                    let slot = NSRect(x: iconX, y: midY - iconHeight / 2, width: column.iconWidth, height: iconHeight)
+                    let item = gridRows > 0 ? column.items[line] : nil
+                    let ink = style.icons == .color ? group.accent(palette, secondary: item?.secondary ?? false, dark: dark) : foreground
+                    let fields = item.map { [$0.field] } ?? group.statusFields
                     if charts.contains(group), let frame, let chart = frame.charts[group],
-                       group.statusFields.contains(where: { frame.fields[$0]?.origin != nil }) {
-                        group.drawChart(chart, frame: frame, now: nowNS, in: slot, ink: ink,
-                                        other: group.accent(palette, secondary: true, dark: dark))
+                       fields.contains(where: { frame.fields[$0]?.origin != nil }) {
+                        if let item, item.isRate {
+                            let values = chart.series[item.series] ?? []
+                            Self.line(values, now: nowNS, in: slot.insetBy(dx: 1, dy: 1),
+                                      peak: values.compactMap(\.value).max() ?? 0, ink: ink)
+                        } else {
+                            group.drawChart(chart, frame: frame, now: nowNS, in: slot, ink: ink,
+                                            other: style.icons == .color ? group.accent(palette, secondary: true, dark: dark) : foreground)
+                        }
                     } else {
                         group.drawSymbol(slot, ink: ink)
                     }
                 }
-                x += column.iconWidth + 2
                 for (line, row) in column.rows.enumerated() {
                     let single = column.rows.count == 1
-                    let midY: CGFloat = single ? bounds.midY : (line == 0 ? 15.5 : 5.5)
-                    let group = column.groups.count == 2 ? column.groups[line] : column.groups[0]
-                    let ink = group.accent(palette, secondary: line == 1, dark: dark)
-                    let label = row.label as NSString
-                    let labelStyle: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: single ? 11 : 9, weight: .bold),
-                        .foregroundColor: foreground
-                    ]
-                    let size = label.size(withAttributes: labelStyle)
-                    label.draw(at: NSPoint(x: x, y: midY - size.height / 2), withAttributes: labelStyle)
-
-                    // 按列右对齐，单位换挡时保持菜单栏宽度不变。
-                    let text = row.value as NSString
-                    let points: CGFloat = single ? 12 : 9.5
-                    var style: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.monospacedDigitSystemFont(ofSize: points, weight: .semibold),
-                        .foregroundColor: row.label.isEmpty && line == 0 ? ink : foreground
-                    ]
-                    let allowed = column.textWidth - size.width - (row.label.isEmpty ? 0 : 2)
-                    let measured = text.size(withAttributes: style).width
-                    if measured > allowed {
-                        style[.font] = NSFont.monospacedDigitSystemFont(ofSize: points * allowed / measured, weight: .semibold)
+                    let midY = gridRows > 0 ? center(line) : single ? bounds.midY : (line == 0 ? height * 0.75 : height * 0.25)
+                    let points = gridRows > 0 ? gridFont : (single ? singleFont : pairFont)
+                    let group = column.groups.count > 1 ? column.groups[line] : column.groups[0]
+                    let cg = context.cgContext
+                    var allowed = column.textWidth
+                    if !row.label.isEmpty {
+                        let key = LabelKey(label: row.label, points: points, dark: dark)
+                        let label: GlyphLine
+                        if let cached = labels[key] {
+                            label = cached
+                        } else {
+                            label = GlyphLine(row.label, font: .systemFont(ofSize: points - 1, weight: .medium), color: foreground)
+                            labels[key] = label
+                        }
+                        label.draw(cg, x: textX, midY: midY)
+                        allowed -= label.width + 2
                     }
-                    let textSize = text.size(withAttributes: style)
-                    let inset = column.textWidth - textSize.width
-                    text.draw(at: NSPoint(x: x + (row.label.isEmpty ? inset / 2 : inset),
-                                          y: midY - textSize.height / 2), withAttributes: style)
+                    let color = style.icons == .color && row.label.isEmpty && line == 0
+                        ? group.accent(palette, secondary: false, dark: dark) : foreground
+                    func reading(_ size: CGFloat) -> GlyphLine {
+                        GlyphLine(row.value, font: .monospacedDigitSystemFont(ofSize: size, weight: .semibold), color: color)
+                    }
+                    var text = reading(points)
+                    if text.width > allowed { text = reading(points * allowed / text.width) }
+                    let inset = column.textWidth - text.width
+                    text.draw(cg, x: textX + (row.label.isEmpty ? inset / 2 : inset), midY: midY)
                 }
-                x += column.textWidth + gap
+                x += column.textWidth + column.iconSpace + gap
             }
-            return true
         }
+        NSGraphicsContext.restoreGraphicsState()
+        bitmap.size = bounds.size
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(bitmap)
         image.isTemplate = false
         return image
     }

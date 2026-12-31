@@ -74,7 +74,90 @@ final class MetricTests: XCTestCase {
             XCTAssertEqual(metrics.netTx.value?.decimal, oldPortPresent ? 110 : 90)
         }
     }
+    func testDiscoveryCachesOnlyCompleteLiveInterfaces() throws {
+        var cache = PortDiscovery()
+        var scans = 0
+        func poll(_ now: UInt64, _ routes: Set<UInt32>, _ active: Set<UInt32>,
+                  _ attached: Set<UInt32>, _ names: Set<String>) -> Set<String> {
+            cache.resolve(at: now, routes: routes, activeCandidates: active, attached: attached) {
+                scans += 1
+                return names
+            }
+        }
+        XCTAssertEqual(poll(1, [1], [1], [], []), [])
+        XCTAssertEqual(poll(2, [1], [1], [], ["en1"]), ["en1"])
+        XCTAssertEqual(poll(3, [1], [1], [1], []), ["en1"])
+        XCTAssertEqual(scans, 2)
+        // First enumeration misses the new physical interface. Retry even
+        // when the route table no longer changes and the old port is valid.
+        XCTAssertEqual(poll(4, [1,2], [1,2], [1], ["en1"]), ["en1"])
+        XCTAssertEqual(poll(5, [1,2], [1,2], [1], ["en1","en2"]), ["en1","en2"])
+        XCTAssertEqual(poll(6, [1,2], [1,2], [1,2], []), ["en1","en2"])
+        XCTAssertEqual(scans, 4)
+        XCTAssertEqual(poll(10_000_000_005, [1,2], [1,2], [1,2], ["en2"]), ["en2"])
+        XCTAssertEqual(scans, 5)
+    }
+
+    func testChartSelectionPreservesReadingsAndFullHistory() throws {
+        var m = Metrics()
+        for i in 0...60 as ClosedRange<UInt64> {
+            let t = i * 1_000_000_000
+            let bytes = DirectionCounters(.success(i * 999_994_000), .success(i * 999_995_000))
+            m.accept(reply(.disk, i, t, .disk(RawDisk(whole: 7, driver: 9, bytes: bytes))))
+            let snapshot = m.snapshot(session, 1, i, Stamp(t))
+            let compact = MetricFormat.render(snapshot, nowNS: t, chartGroups: [])
+            XCTAssertTrue(compact.charts.isEmpty)
+            if i == 60 {
+                let readOnly = MetricFormat.render(snapshot, nowNS: t, chartGroups: [], fields: [.diskRead])
+                XCTAssertEqual(Set(readOnly.fields.keys), [.diskRead])
+                XCTAssertEqual(readOnly.fields[.diskRead]?.currentText, compact.fields[.diskRead]?.currentText)
+                XCTAssertEqual(readOnly.nextDeadlineNS, t + 3_000_000_001)
+                let eco = MetricFormat.render(snapshot, nowNS: t, chartGroups: [.disk],
+                                              fields: [.diskRead], chartIntervalNS: 2_000_000_000)
+                XCTAssertEqual(eco.nextDeadlineNS, t + 2_300_000_000)
+                let delayed = MetricFormat.render(snapshot, nowNS: t + 1_000_000_000, chartGroups: [.disk],
+                                                  fields: [.diskRead], chartIntervalNS: 2_000_000_000)
+                XCTAssertEqual(delayed.nextDeadlineNS, t + 3_000_000_001)
+                let full = MetricFormat.render(snapshot, nowNS: t)
+                let partial = MetricFormat.render(snapshot, nowNS: t, chartGroups: [.disk])
+                XCTAssertEqual(Set(partial.charts.keys), [.disk])
+                XCTAssertEqual(full.fields[.diskRead]?.currentText, compact.fields[.diskRead]?.currentText)
+                XCTAssertEqual(full.fields[.diskWrite]?.currentUnit, compact.fields[.diskWrite]?.currentUnit)
+                XCTAssertEqual(partial.charts[.disk]?.chartUnit, "GB/s")
+                XCTAssertEqual(full.charts[.disk]?.series[.diskWrite]?.count, 61)
+                XCTAssertEqual(partial.charts[.disk]?.series[.diskRead]?.last?.value ?? 0, 0.999994, accuracy: 1e-9)
+                XCTAssertGreaterThan(try XCTUnwrap(full.nextDeadlineNS), t + 1_000_000_000)
+            }
+        }
+    }
+
+    func testLinkRowNameRequiresMatchingIndexAndCompleteAddress() {
+        var link = sockaddr_dl()
+        link.sdl_family = UInt8(AF_LINK)
+        link.sdl_index = 9
+        link.sdl_len = UInt8(MemoryLayout<sockaddr_dl>.size)
+        link.sdl_nlen = 3
+        link.sdl_data.0 = 101
+        link.sdl_data.1 = 110
+        link.sdl_data.2 = 48
+        withUnsafeBytes(of: link) { bytes in
+            XCTAssertEqual(LinkRow.interfaceName(bytes, index: 9), "en0")
+            XCTAssertNil(LinkRow.interfaceName(bytes, index: 8))
+            XCTAssertNil(LinkRow.interfaceName(UnsafeRawBufferPointer(rebasing: bytes[..<6]), index: 9))
+        }
+        link.sdl_len = 8
+        withUnsafeBytes(of: link) { XCTAssertNil(LinkRow.interfaceName($0, index: 9)) }
+        link.sdl_nlen = 255
+        withUnsafeBytes(of: link) { XCTAssertNil(LinkRow.interfaceName($0, index: 9)) }
+    }
+
     func testPhysicalLinkEligibility() {
+        for name in ["awdl0", "llw0", "anpi2"] {
+            XCTAssertFalse(HardwarePort.needsImmediateDiscovery(name))
+        }
+        for name in ["en0", "en9", "other", "anpi", "awdl8x"] {
+            XCTAssertTrue(HardwarePort.needsImmediateDiscovery(name))
+        }
         let wifi = kSCNetworkInterfaceTypeIEEE80211 as String, ethernet = kSCNetworkInterfaceTypeEthernet as String
         for kind in [wifi,ethernet] {
             XCTAssertTrue(HardwarePort.isHardware(kind:kind,hasUnderlyingInterface:false))

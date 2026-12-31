@@ -21,6 +21,12 @@ struct MetricEmblem: View {
     }
 }
 
+struct LiveSection<Content: View>: View {
+    @ObservedObject var updates: FrameUpdates
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 struct Dashboard: View {
     @ObservedObject var store: DashboardStore
     let additional: AdditionalMetrics
@@ -38,7 +44,7 @@ struct Dashboard: View {
                 let compact = bounds.size.height < 655
                 ScrollView {
                     VStack(alignment: .leading, spacing: compact ? 12 : 16) {
-                        header
+                        header(narrow: bounds.size.width < 835)
                         if store.visibleModules.contains(.cpu) || store.visibleModules.contains(.memory) {
                             HStack(alignment: .top, spacing: 14) {
                                 if store.visibleModules.contains(.cpu) { compute(memory: false, compact: compact) }
@@ -100,20 +106,31 @@ struct Dashboard: View {
         }
     }
 
-    private var header: some View {
+    private func header(narrow: Bool) -> some View {
         HStack(spacing: 12) {
             MetricEmblem(symbol: "waveform.path.ecg", color: palette.primary.color, size: 41)
             VStack(alignment: .leading, spacing: 3) {
                 Text("本机性能").font(.system(size: 25, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 6) {
-                    Text(frame.map { "更新于 " + timeOfDay($0.published.wall) } ?? "采样中")
-                    Text("·").accessibilityHidden(true)
-                    Text("约 1 秒刷新")
+                    LiveSection(updates: store.dashboardUpdates) {
+                        Text(frame.map { "更新于 " + timeOfDay($0.published.wall) } ?? "采样中")
+                    }
+                    if !narrow {
+                        Text("·").accessibilityHidden(true)
+                        Text("约 1 秒刷新")
+                    }
                 }.font(.system(size: 11).monospacedDigit()).foregroundStyle(MonitorInk.muted)
             }
             Spacer(minLength: 5)
             if !store.hideFailed {
+                Button { store.togglePin() } label: {
+                    Label(store.readoutStyle.location.showsStrip ? "取消固定" : "固定读数",
+                          systemImage: store.readoutStyle.location.showsStrip ? "pin.fill" : "pin")
+                        .fixedSize()
+                }
+                .help(store.readoutStyle.location.showsStrip ? "取消浮条，返回菜单栏" : "固定读数为常驻浮条")
+                .accessibilityLabel(store.readoutStyle.location.showsStrip ? "取消浮条" : "固定读数")
                 WindowModePicker(store: store, compact: true).frame(width: 108)
             }
             Button(action: settings) {
@@ -126,7 +143,7 @@ struct Dashboard: View {
                 }
             }
                 .help("显示设置（⌘,）").accessibilityLabel("显示设置")
-            Text(store.hideFailed ? "未收起，监控仍在窗口运行" : "退出后仍在菜单栏监控")
+            Text(store.hideFailed ? "未收起，监控仍在窗口运行" : "退出后继续监控")
                 .font(.system(size: 12)).foregroundStyle(MonitorInk.muted)
             if store.hideFailed {
                 Button("重试", action: hide)
@@ -151,21 +168,23 @@ struct Dashboard: View {
                         Explanation(title: "内存估算说明", bodyText: "物理总量减去空闲页和 inactive 页对应的字节数。估算包含部分文件缓存，口径可与活动监视器不同。")
                     }
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    value(field, label: name, size: compact ? 31 : 35)
-                    if memory, frame?.fields[.memoryTotal]?.origin != nil {
-                        Text(frame?.fields[.memoryUsed]?.origin == nil ? "总量 " + frame.text(.memoryTotal) :
-                                (frame?.fields[.memoryUsed]?.currentText ?? "") + " / " + frame.text(.memoryTotal))
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .foregroundStyle(MonitorInk.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("已用 " + frame.spoken(.memoryUsed) + "，总量 " + frame.spoken(.memoryTotal))
+                LiveSection(updates: store.dashboardUpdates) {
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        value(field, label: name, size: compact ? 31 : 35)
+                        if memory, frame?.fields[.memoryTotal]?.origin != nil {
+                            Text(frame?.fields[.memoryUsed]?.origin == nil ? "总量 " + frame.text(.memoryTotal) :
+                                    (frame?.fields[.memoryUsed]?.currentText ?? "") + " / " + frame.text(.memoryTotal))
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .foregroundStyle(MonitorInk.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel("已用 " + frame.spoken(.memoryUsed) + "，总量 " + frame.spoken(.memoryTotal))
+                        }
                     }
+                    Trend(chart: frame?.charts[memory ? .memory : .cpu], anchor: store.projectionTimeNS,
+                          primary: memory ? .memory : .cpu, secondary: nil, name: name, directions: "0–100%",
+                          colors: (ink, ink), percent: true, readouts: frame.spoken(field))
+                        .frame(height: compact ? 39 : 47)
                 }
-                Trend(chart: frame?.charts[memory ? .memory : .cpu], anchor: store.projectionTimeNS,
-                      primary: memory ? .memory : .cpu, secondary: nil, name: name, directions: "0–100%",
-                      colors: (ink, ink), percent: true, readouts: frame.spoken(field))
-                    .frame(height: compact ? 39 : 47)
             }
         }
     }
@@ -174,20 +193,22 @@ struct Dashboard: View {
         VStack(alignment: .leading, spacing: 10) {
             scope("启动数据卷所在 APFS 共享容器", help: "容器容量说明",
                   explanation: "已用包含同容器其他卷和分配开销。可用为未分配空间，不含可清除空间。配额与保留空间可能限制实际写入。")
-            pair("容器已用", .capacityUsed, "容器可用", .capacityFree)
-            if let totals = store.capacityFraction {
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(palette.disk.color.opacity(0.13))
-                        Capsule().fill(LinearGradient(colors: [palette.disk.color, palette.primary.color],
-                                                       startPoint: .leading, endPoint: .trailing))
-                            .frame(width: geometry.size.width * totals)
-                    }
-                }.frame(height: 5).accessibilityHidden(true)
+            LiveSection(updates: store.dashboardUpdates) {
+                pair("容器已用", .capacityUsed, "容器可用", .capacityFree)
+                if let totals = store.capacityFraction {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(palette.disk.color.opacity(0.13))
+                            Capsule().fill(LinearGradient(colors: [palette.disk.color, palette.primary.color],
+                                                           startPoint: .leading, endPoint: .trailing))
+                                .frame(width: geometry.size.width * totals)
+                        }
+                    }.frame(height: 5).accessibilityHidden(true)
+                }
+                Text(frame.capacityNote).font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(MonitorInk.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text(frame.capacityNote).font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(MonitorInk.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -195,8 +216,10 @@ struct Dashboard: View {
         VStack(alignment: .leading, spacing: 10) {
             scope("启动盘所在物理整盘", help: "整盘读写说明",
                   explanation: "统计承载启动数据卷的唯一物理整盘，包括后台 I/O。速度为相邻采样之间的平均值。缓存命中可能不产生设备 I/O。")
-            pair("读取速度", .diskRead, "写入速度", .diskWrite)
-            throughputChart(network: false).frame(height: 38)
+            LiveSection(updates: store.dashboardUpdates) {
+                pair("读取速度", .diskRead, "写入速度", .diskWrite)
+                throughputChart(network: false).frame(height: 38)
+            }
         }
     }
 
@@ -208,10 +231,12 @@ struct Dashboard: View {
                     Spacer()
                     Explanation(title: "网络统计说明", bodyText: "统计链路活跃的物理 Wi‑Fi 和以太网，排除桥本身、隧道、回环与虚拟接口。VPN 只计底层物理网络。")
                 }
-                HStack(alignment: .center, spacing: 18) {
-                    pair("接收", .netRx, "发送", .netTx).frame(maxWidth: .infinity)
-                    Divider()
-                    throughputChart(network: true).frame(maxWidth: .infinity).frame(height: 48)
+                LiveSection(updates: store.dashboardUpdates) {
+                    HStack(alignment: .center, spacing: 18) {
+                        pair("接收", .netRx, "发送", .netTx).frame(maxWidth: .infinity)
+                        Divider()
+                        throughputChart(network: true).frame(maxWidth: .infinity).frame(height: 48)
+                    }
                 }
             }
         }

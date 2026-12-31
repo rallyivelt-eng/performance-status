@@ -56,6 +56,7 @@ evidence="$(mktemp -d)"
 | 命令 | 检查内容 |
 | --- | --- |
 | `./ClientTests/run-local.py --mode charts` | 默认无图、逐项开关、断网、零读写、重启后保留选择 |
+| `./ClientTests/run-local.py --mode placement` | 菜单栏和浮条切换、折叠与恢复、字号、图标和自定义位置持久化。隐藏状态与拖动结束坐标使用注入 |
 | `./ClientTests/run-local.py --mode appearance` | 明暗外观、背景与主题分离、设置和弹窗同步及重启恢复 |
 | `./ClientTests/run-local.py --mode themes` | 六套主题、独立配色与恢复跟随 |
 | `./ClientTests/run-local.py --mode fixtures` | 注入长数值、故障、睡眠与唤醒事件 |
@@ -65,6 +66,32 @@ evidence="$(mktemp -d)"
 `./CoreTests/run-local.sh --budget` 可运行采集模块的短时开销测试。它不包含界面开销。测量完整应用时，请分别记录前台和仅菜单栏状态，并将应用自身与已回收的子进程 CPU 用时相加。
 
 截图前可隐藏进程排行。公开测试记录或图片前，请检查应用名称、用户名、文件路径和设备信息。
+
+### 自由排列回归
+
+用 `./ClientTests/run-local.py --mode grid` 在隔离偏好中检查各方向单独显示、1 到 6 项的 21 种列数组合、菜单栏最多两行、浮条尺寸、隐藏与恢复、交换和替换、完全退出后恢复及重置。手动检查「自由排列」时，可拖动两个格子交换，再点格子选未使用的方向，核对菜单栏和浮条与预览的顺序一致。
+
+## 检查整机应用开销
+
+构建应用后，在本机空闲、供电条件一致时运行以下命令。测试会单独启动一个实例，使用真实采集和隔离设置。测试期间请保持窗口状态，不要手动收起或恢复测试实例。
+
+```sh
+./ClientTests/run-local.py --mode usage --seconds 40 --evidence /tmp/performance-usage.jsonl
+```
+
+测试预热 64 秒，填满趋势历史。依次测量主窗口显示、收起并保留 CPU 与内存图表、收起并关闭图表。三段都启用四项菜单栏读数。每段按单调时钟统计主进程和已回收采集子进程的累计 CPU 时间差，除以经过时间，100% 对应单个逻辑核。每 5 秒记录一次应用 physical footprint，输出 MiB 中位数及范围。窗口状态不符或采样停滞时测试失败。短测用于比较改动前后，长时复核可以指定 `--seconds 300`。
+
+### 复测后台开销
+
+```sh
+./ClientTests/run-local.py --mode background --seconds 30 --evidence /tmp/performance-background.jsonl
+```
+
+加上 `--economy` 可在隔离设置中开启后台节能。
+
+该命令收起主窗口并预热 12 秒，依次测量菜单栏、展开浮条和手动折叠浮条。前两段保留四项读数及 CPU 折线、内存占比环。折叠时仍采样并保留历史，停止生成连续展示帧。测试会校验每段位置、折叠状态、序号推进及详情是否意外打开。`sequence` 是最新采样序号，`displaySequence` 是最近一次生成读数时使用的序号。对比版本时使用同一脚本、设置、预热时间和测量时长。
+
+另测完全遮挡的窗口时，使用不透明窗口完整覆盖主窗口。通过 QA `inspect` 确认 `visible=true`、`dashboardLive=false`。关闭详情后，等待在途查询结束，确认容量查询和进程排行暂停，菜单栏继续刷新。移开遮挡，检查 `dashboardLive=true`、完整历史、容量重新加载以及进程排行恢复。窗口局部可见时保持正常刷新。
 
 ## 打包预览版
 

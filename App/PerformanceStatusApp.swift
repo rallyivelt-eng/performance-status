@@ -37,14 +37,24 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
     private let window = MonitorWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
                                        styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                        backing: .buffered, defer: false)
+    private struct StatusRenderKey: Equatable {
+        let title: String
+        let theme: MonitorTheme
+        let dark: Bool
+        let scale: CGFloat
+        let style: ReadoutStyle
+        let stripDark: Bool
+    }
+    private var strip: ReadoutPanel?
+    private var staticStatus: StatusRenderKey?
     private var status: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var details: NSPopover?
-    private var menuOpen = false
     private var receipt: ReceiptPanel?
     private var receiptTimer: Timer?
     private var stream: Task<Void, Never>?
     private var powerEvent: Task<Void, Never>?
+    private var capacityUpdate: Task<Void, Never>?
     private var actionEpoch: UInt64 = 0
     private var terminating = false
     private var terminationReplied = false
@@ -72,10 +82,13 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         store.configureAppearance(preferences: preferences) { [weak self] in
             guard let self else { return }
             self.applyWindowAppearance()
-            self.updateStatus(self.store.frame)
+            self.store.project()
+            if self.store.frame == nil { self.updateStatus(nil) }
         }
         window.appearance = store.windowMode.appearance
         configureMainMenu()
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
         registerStatus()
         window.title = "Performance Status"
         window.isReleasedWhenClosed = false
@@ -137,6 +150,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         window.appearance = appearance
         settingsWindow?.appearance = appearance
         receipt?.appearance = appearance
+        strip?.appearance = appearance
         details?.appearance = appearance ?? NSApp.appearance
         details?.contentViewController?.view.appearance = appearance ?? NSApp.appearance
     }
@@ -148,6 +162,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
             NSStatusBar.system.removeStatusItem(item)
             return
         }
+        if qa == nil { item.autosaveName = "PerformanceStatus.Readout" }
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = false
@@ -161,38 +176,87 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         button.target = self
         button.action = #selector(toggleDetails)
         status = item
+        staticStatus = nil
         details = popover
         applyWindowAppearance()
         updateStatus(store.frame)
     }
 
-    private func updateStatus(_ frame: DisplayFrame?) {
-        guard let button = status?.button else { return }
-        let metrics = store.compactMetrics
-        guard !metrics.isEmpty else {
-            status?.length = NSStatusItem.variableLength
-            button.title = "本机性能"
-            button.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: nil)
-            button.imagePosition = .imageLeft
-            button.toolTip = "打开性能详情和显示设置"
-            button.setAccessibilityLabel("本机性能，打开详情和显示设置")
-            return
+    @objc private func screensChanged() {
+        staticStatus = nil
+        strip?.reposition()
+        updateStatus(store.frame)
+    }
+
+    @objc private func foldStrip() { store.readoutStyle.folded.toggle() }
+
+    private func floatingPanel() -> ReadoutPanel {
+        if let strip { return strip }
+        let panel = ReadoutPanel(owner: self, open: #selector(openFromStrip), collapse: #selector(foldStrip))
+        panel.appearance = store.windowMode.appearance
+        panel.onDrop = { [weak self] point, screen in
+            guard let self else { return }
+            var next = self.store.readoutStyle
+            next.customPoint = point
+            next.displayID = screen
+            self.store.readoutStyle = next
+            self.strip?.reposition()
         }
+        strip = panel
+        return panel
+    }
+
+    private func updateStatus(_ frame: DisplayFrame?) {
+        guard !terminating, let button = status?.button else { return }
+        let style = store.readoutStyle
+        let metrics = store.compactMetrics
+        let showStrip = style.location.showsStrip && !metrics.isEmpty
+        let showMenu = style.location.showsNumbers && !metrics.isEmpty
+        if !showStrip && strip?.isVisible == true { strip?.orderOut(nil) }
+        let panel = showStrip ? floatingPanel() : nil
+        let stripDark = panel?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let now = store.projectionTimeNS ?? Stamp.now.monoNS
-        let title = metrics.map { $0.statusTitle(frame) }.joined(separator: "  ·  ")
+        let grid = store.gridItems
+        let title = (grid.isEmpty ? metrics.map { $0.statusTitle(frame) } :
+            grid.map { $0.name + " " + frame.text($0.field, compact: true) }).joined(separator: "  ·  ")
         let appearance = qa == nil ? button.effectiveAppearance : (NSApp.appearance ?? button.effectiveAppearance)
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let image = ChartGroup.summaryImage(metrics, charts: store.statusCharts, frame: frame,
-                                            nowNS: now, theme: store.menuTheme, dark: dark)
+        let scale = button.window?.backingScaleFactor ?? 2
+        let key = StatusRenderKey(title: (showMenu || (showStrip && !style.folded)) ? title : "", theme: store.menuTheme, dark: dark, scale: scale,
+                                  style: style, stripDark: stripDark)
+        let visibleCharts = store.visibleCharts
+        if visibleCharts.isEmpty && staticStatus == key { return }
+        staticStatus = visibleCharts.isEmpty ? key : nil
+        let descriptions = visibleCharts.map { $0.chartHint(custom: !grid.isEmpty) }
+        let description = (grid.isEmpty ? metrics.map { $0.statusDescription(frame) } :
+            grid.map { $0.name + "，" + frame.spoken($0.field) }).joined(separator: "；")
+            + (descriptions.isEmpty ? "" : "。" + descriptions.joined(separator: "；")) + "。打开性能详情"
+        let tip = ([title] + descriptions).joined(separator: "\n")
+        if let panel {
+            let image = style.folded ? nil : ChartGroup.summaryImage(metrics, charts: store.statusCharts, frame: frame,
+                nowNS: now, theme: store.menuTheme, dark: stripDark,
+                scale: panel.screen?.backingScaleFactor ?? scale, style: style, grid: grid, floating: true)
+            panel.update(image, style: style, title: tip, spoken: description)
+        }
+        guard showMenu else {
+            if status?.length != NSStatusItem.squareLength || button.image == nil {
+                status?.length = NSStatusItem.squareLength
+                button.title = ""
+                button.imagePosition = .imageOnly
+                button.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: nil)
+                button.toolTip = "本机性能 · 打开详情和显示设置"
+                button.setAccessibilityLabel("本机性能，打开详情和显示设置")
+            }
+            return
+        }
+        guard let image = ChartGroup.summaryImage(metrics, charts: store.statusCharts, frame: frame,
+                  nowNS: now, theme: store.menuTheme, dark: dark, scale: scale, style: style, grid: grid) else { return }
         let length = image.size.width + 2
         if status?.length != length { status?.length = length }
         if !button.title.isEmpty { button.title = "" }
-        button.imagePosition = .imageOnly
+        if button.imagePosition != .imageOnly { button.imagePosition = .imageOnly }
         button.image = image
-        let descriptions = store.visibleCharts.map(\.chartExplanation)
-        let description = metrics.map { $0.statusDescription(frame) }.joined(separator: "；")
-            + (descriptions.isEmpty ? "" : "。" + descriptions.joined(separator: "；")) + "。打开性能详情"
-        button.toolTip = ([title] + descriptions).joined(separator: "\n")
+        button.toolTip = tip
         button.setAccessibilityLabel(description)
     }
 
@@ -206,17 +270,27 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     private func display(_ frame: DisplayFrame, at time: UInt64) {
         updateStatus(frame)
-        qa?.presentation(frame, at: time, surface: "status", fields: store.compactMetrics.flatMap(\.statusFields))
-        if window.isVisible { qa?.presentation(frame, at: time, surface: "window", fields: store.visibleFields) }
-        if menuOpen { qa?.presentation(frame, at: time, surface: "menu", fields: store.visibleFields) }
+        qa?.presentation(frame, at: time, surface: "status", fields: store.compactFields)
+        if store.dashboardLive { qa?.presentation(frame, at: time, surface: "window", fields: store.visibleFields) }
+        if store.menuOpen { qa?.presentation(frame, at: time, surface: "menu", fields: store.visibleFields) }
     }
 
     @objc private func toggleDetails() {
-        guard !terminating, let details, let button = status?.button, status?.isVisible == true else { return }
+        guard let button = status?.button, status?.isVisible == true else { return }
+        showDetails(from: button, edge: .minY)
+    }
+
+    @objc private func openFromStrip() {
+        guard let strip, strip.isVisible, !store.readoutStyle.folded else { return }
+        let below = strip.frame.midY > (strip.screen?.visibleFrame.midY ?? 0)
+        showDetails(from: strip.readout, edge: below ? .minY : .maxY)
+    }
+
+    private func showDetails(from button: NSView, edge: NSRectEdge) {
+        guard !terminating, let details else { return }
         if details.isShown {
             details.close()
         } else {
-            store.project()
             let height = min(590, (button.window?.screen?.visibleFrame.height ?? 540) - 28)
             details.contentSize = NSSize(width: 340, height: height)
             details.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -224,14 +298,14 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func popoverDidShow(_ notification: Notification) {
-        menuOpen = true
+        store.menuOpen = true
         updateAdditionalSampling()
         recordAction("menuOpened")
         store.project()
     }
 
     func popoverDidClose(_ notification: Notification) {
-        menuOpen = false
+        store.menuOpen = false
         updateAdditionalSampling()
         recordAction("menuClosed")
     }
@@ -241,6 +315,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
     @objc private func openSettings() {
         guard !terminating else { return }
         details?.close()
+        store.project()
         if settingsWindow == nil {
             let controller = NSHostingController(rootView: DisplaySettings(store: store,
                 toggleMetric: { [weak self] group in self?.toggleMetric(group) },
@@ -271,12 +346,19 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func setModules(_ modules: Set<DisplayModule>) {
         store.setVisibleModules(modules)
         preferences?.set(DisplayModule.allCases.filter(modules.contains).map(\.rawValue), forKey: "visibleModules")
-        updateStatus(store.frame)
+        store.project()
+        if store.frame == nil { updateStatus(nil) }
         updateAdditionalSampling()
     }
 
     private func updateAdditionalSampling() {
-        let observing = !terminating && (window.isVisible || menuOpen)
+        let observing = !terminating && (store.dashboardLive || store.menuOpen)
+        capacityUpdate?.cancel()
+        let needsCapacity = observing && store.visibleModules.contains(.disk)
+        capacityUpdate = Task { [sampler] in
+            guard !Task.isCancelled else { return }
+            await sampler.setCapacityVisible(needsCapacity)
+        }
         additional.setEnabled(swap: observing && store.visibleModules.contains(.swap),
                               battery: observing && store.visibleModules.contains(.battery),
                               processes: observing && store.visibleModules.contains(.processes))
@@ -294,7 +376,14 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         return false
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { store.project() }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard !terminating, store.canDrawDashboard else { return }
+        let covered = !window.isVisible || !window.occlusionState.contains(.visible)
+        guard store.dashboardCovered != covered else { return }
+        store.dashboardCovered = covered
+        updateAdditionalSampling()
+        store.project()
+    }
 
     private func restore() {
         guard !terminating else { return }
@@ -302,11 +391,12 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         dismissReceipt()
         store.hideFailed = false
         store.canDrawDashboard = true
-        store.project()
         details?.close()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        store.dashboardCovered = !window.occlusionState.contains(.visible)
         updateAdditionalSampling()
+        store.project()
         recordAction("restore")
     }
 
@@ -405,7 +495,11 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminating else { return .terminateLater }
         terminating = true
+        strip?.orderOut(nil)
+        strip = nil
+        NotificationCenter.default.removeObserver(self)
         additional.stop()
+        capacityUpdate?.cancel()
         settingsWindow?.close()
         actionEpoch &+= 1
         dismissReceipt()
@@ -455,7 +549,7 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
                   "window": windowIdentity, "windowNumber": window.windowNumber, "visible": window.isVisible,
                   "miniaturized": window.isMiniaturized, "receipt": receipt?.isVisible == true,
                   "registered": status != nil && qa?.registrationFails != true, "statusVisible": status?.isVisible == true,
-                  "sequence": store.frame?.sequence ?? 0, "width": window.contentLayoutRect.width,
+                  "sequence": terminating ? (store.frame?.sequence ?? 0) : store.sampleSequence, "dashboardLive": store.dashboardLive, "width": window.contentLayoutRect.width,
                   "height": window.contentLayoutRect.height,
                   "detailsWindowNumber": details?.contentViewController?.view.window?.windowNumber ?? 0,
                   "receiptWindowNumber": receipt?.windowNumber ?? 0, "statusWidth": status?.button?.frame.width ?? 0,
@@ -469,7 +563,17 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
                   "theme": store.theme.rawValue, "menuTheme": store.menuTheme.rawValue,
                   "followsTheme": store.menuOverride == nil, "template": status?.button?.image?.isTemplate ?? true,
                   "statusMetrics": store.compactMetrics.map(\.rawValue),
+                  "slots": store.gridItems.map(\.rawValue),
+                  "menuColumns": store.readoutStyle.columnCount(store.gridItems.count, floating: false),
+                  "stripColumns": store.readoutStyle.columnCount(store.gridItems.count, floating: true),
                   "statusCharts": store.visibleCharts.map(\.rawValue),
+                  "economy": store.backgroundEconomy, "displaySequence": store.frame?.sequence ?? 0,
+                  "location": store.readoutStyle.location.rawValue, "layout": store.readoutStyle.layout.rawValue,
+                  "size": store.readoutStyle.size.rawValue, "icons": store.readoutStyle.icons.rawValue,
+                  "side": store.readoutStyle.side.rawValue, "corner": store.readoutStyle.corner.rawValue,
+                  "stripVisible": strip?.isVisible == true, "folded": store.readoutStyle.folded,
+                  "stripWidth": strip?.frame.width ?? 0, "stripHeight": strip?.frame.height ?? 0,
+                  "stripX": strip?.frame.minX ?? 0, "stripY": strip?.frame.minY ?? 0,
                   "statusHasTrend": !store.visibleCharts.isEmpty && status?.button?.image != nil])
     }
 
@@ -505,6 +609,12 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         case "fail-receipt": qa.receiptFails = true
         case "allow-receipt": qa.receiptFails = false
         case "menu": toggleDetails()
+        case "strip-menu": openFromStrip()
+        case "strip-fold": foldStrip()
+        case "style-reset": store.readoutStyle = ReadoutStyle()
+        case "pin": store.togglePin()
+        case "economy-on", "economy-off": store.backgroundEconomy = command == "economy-on"
+        case "strip-move": strip?.onDrop?(CGPoint(x: 0.28, y: 0.6), nil)
         case "dismiss-menu": details?.close()
         case "usage": qa.reportUsage()
         case "inspect": recordAction("inspect")
@@ -520,14 +630,36 @@ final class WindowCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate
         case "show-all": setModules(Set(DisplayModule.allCases))
         case "hide-all": setModules([])
         case "capture-status":
-            MenuBarEvidence.capture(status: status, details: details, window: window, settings: settingsWindow, qa: qa)
+            MenuBarEvidence.capture(status: status, strip: strip, details: details, window: window, settings: settingsWindow, qa: qa)
         case "metric-cpu", "metric-memory", "metric-disk", "metric-network":
             if let group = ChartGroup(rawValue: String(command.dropFirst("metric-".count))) { toggleMetric(group) }
         case "boundary-3s", "boundary-over-3s", "boundary-capacity":
             recordAction(command)
             store.projectBoundary(command)
         default:
-            if command.hasPrefix("chart-"), let group = ChartGroup(rawValue: String(command.dropFirst(6))) {
+            let parts = command.split(separator: "-")
+            if parts.count == 2, parts[0] == "count", let count = Int(parts[1]) {
+                store.setItemCount(count)
+            } else if parts.count == 2, parts[0] == "columns", let count = Int(parts[1]), (1...6).contains(count) {
+                store.readoutStyle.columns = count
+            } else if parts.count == 3, parts[0] == "cell", let index = Int(parts[1]),
+                      let item = ReadoutItem(rawValue: String(parts[2])) {
+                store.setItem(item, at: index)
+            } else if parts.count == 2, parts[0] == "remove", let index = Int(parts[1]) {
+                store.removeItem(at: index)
+            } else if command.hasPrefix("location-"), let value = ReadoutStyle.Location(rawValue: String(command.dropFirst(9))) {
+                store.readoutStyle.location = value
+            } else if command.hasPrefix("layout-"), let value = ReadoutStyle.Layout(rawValue: String(command.dropFirst(7))) {
+                store.readoutStyle.layout = value
+            } else if command.hasPrefix("size-"), let value = ReadoutStyle.Size(rawValue: String(command.dropFirst(5))) {
+                store.readoutStyle.size = value
+            } else if command.hasPrefix("icons-"), let value = ReadoutStyle.Icons(rawValue: String(command.dropFirst(6))) {
+                store.readoutStyle.icons = value
+            } else if command.hasPrefix("side-"), let value = ReadoutStyle.Side(rawValue: String(command.dropFirst(5))) {
+                store.readoutStyle.side = value
+            } else if command.hasPrefix("corner-"), let value = ReadoutStyle.Corner(rawValue: String(command.dropFirst(7))) {
+                store.readoutStyle.place(value)
+            } else if command.hasPrefix("chart-"), let group = ChartGroup(rawValue: String(command.dropFirst(6))) {
                 store.setCharts([group], enabled: !store.statusCharts.contains(group))
             } else if command.hasPrefix("mode-"), let mode = WindowMode(rawValue: String(command.dropFirst("mode-".count))) {
                 store.chooseWindowMode(mode)

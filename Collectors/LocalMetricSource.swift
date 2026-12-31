@@ -70,8 +70,36 @@ enum HardwarePort {
         let hardwareType = kind == kSCNetworkInterfaceTypeIEEE80211 as String || kind == kSCNetworkInterfaceTypeEthernet as String
         return hardwareType && !hasUnderlyingInterface
     }
+    // Some auxiliary interfaces are also reported as IFT_ETHER. They must
+    // not force a full hardware inventory every second. This only affects
+    // retry timing; SystemConfiguration and IOKit still decide membership.
+    static func needsImmediateDiscovery(_ name: String) -> Bool {
+        !["awdl", "llw", "anpi"].contains { prefix in
+            name.hasPrefix(prefix) && !name.dropFirst(prefix.count).isEmpty &&
+                name.dropFirst(prefix.count).allSatisfy(\.isNumber)
+        }
+    }
+
     static func isUp(flags: Int32) -> Bool {
         flags & IFF_UP != 0 && flags & (IFF_LOOPBACK | IFF_POINTOPOINT) == 0
+    }
+}
+
+// NET_RT_IFLIST2 carries BSD names alongside the counters. Avoid a second
+// route table lookup for every port, including interfaces that are down.
+struct LinkRow {
+    let header: if_msghdr2
+    let name: String?
+
+    static func interfaceName(_ bytes: UnsafeRawBufferPointer, index: UInt16) -> String? {
+        guard bytes.count >= MemoryLayout<sockaddr_dl>.size else { return nil }
+        let link = bytes.loadUnaligned(as: sockaddr_dl.self)
+        let length = Int(link.sdl_nlen)
+        guard link.sdl_family == AF_LINK, link.sdl_index == index,
+              length > 0, length < IF_NAMESIZE,
+              let start = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data),
+              start + length <= link.sdl_len, link.sdl_len <= bytes.count else { return nil }
+        return String(decoding: bytes[start..<(start + length)], as: UTF8.self)
     }
 }
 
@@ -98,6 +126,28 @@ struct PortInventory<Port> {
             }
         }
         return current
+    }
+}
+
+// Cache hardware classification, never byte counters or current link state.
+// A route can appear before SystemConfiguration knows its BSD name. Keep
+// probing incomplete/empty lists; bound the cache even on a stable route set.
+struct PortDiscovery {
+    private var indexes: Set<UInt32> = []
+    private var names: Set<String> = []
+    private var lastScan: UInt64?
+
+    mutating func resolve(at now: UInt64, routes: Set<UInt32>, activeCandidates: Set<UInt32>,
+                          attached: Set<UInt32>, scan: () throws -> Set<String>) rethrows -> Set<String> {
+        if let lastScan, now >= lastScan, now - lastScan < 10_000_000_000,
+           routes == indexes, !attached.isEmpty, attached.count == names.count,
+           activeCandidates.isSubset(of: attached) {
+            return names
+        }
+        names = try scan()
+        indexes = routes
+        lastScan = now
+        return names
     }
 }
 
@@ -139,10 +189,16 @@ public final class LocalMetricSource: MetricSource, @unchecked Sendable {
     private let lock = NSLock()
     private var device: DiskDevice?
     private var inventory = PortInventory<PhysicalPort>()
+    private var discovery = PortDiscovery()
     private var mappedStores: Set<String>?
     private var revision: UInt64 = 0
     public init() {}
-    public func reset() { lock.withLock { revision &+= 1; device = nil; mappedStores = nil; inventory = PortInventory() } }
+    public func reset() {
+        lock.withLock {
+            revision &+= 1; device = nil; mappedStores = nil
+            inventory = PortInventory(); discovery = PortDiscovery()
+        }
+    }
     public func read(_ request: ReadRequest) -> SourceReply {
         var observed: Stamp?
         let result: Result<RawValue, Reason>
@@ -223,15 +279,33 @@ public final class LocalMetricSource: MetricSource, @unchecked Sendable {
         return RawDisk(whole: current.wholeID, driver: current.driverID, bytes: DirectionCounters(counter("Bytes (Read)"), counter("Bytes (Write)")))
     }
     private func links(_ request: ReadRequest) throws -> (RawLinks, Stamp) {
-        let cached = lock.withLock { inventory }
-        let current = try cached.refreshed(names: physicalPortNames(), stillAttached: { port in
-            IORegistryEntryInPlane(port.entry.handle, kIOServicePlane) != 0 && if_nametoindex(port.name) == port.index
-        }, resolve: physicalPort(named:))
-        lock.withLock { if !request.isCancelled { inventory = current } }
         let (table, stamp) = try linkTable()
+        let (cached, lastDiscovery) = lock.withLock { (inventory, discovery) }
+        var scan = lastDiscovery
+        let attached = Set(cached.ports.compactMap { port -> UInt32? in
+            guard IORegistryEntryInPlane(port.entry.handle, kIOServicePlane) != 0,
+                  table[port.index]?.name.map({ $0 == port.name }) ?? (if_nametoindex(port.name) == port.index) else { return nil }
+            return port.index
+        })
+        let candidates = Set(table.compactMap { index, row -> UInt32? in
+            guard !attached.contains(index), row.header.ifm_data.ifi_type == IFT_ETHER,
+                  HardwarePort.isUp(flags: row.header.ifm_flags) else { return nil }
+            if let name = row.name { return HardwarePort.needsImmediateDiscovery(name) ? index : nil }
+            var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+            guard if_indextoname(index, &name) != nil else { return index }
+            let bsd = String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            return HardwarePort.needsImmediateDiscovery(bsd) ? index : nil
+        })
+        let names = try scan.resolve(at: stamp.monoNS, routes: Set(table.keys),
+                                     activeCandidates: candidates, attached: attached, scan: physicalPortNames)
+        let current = try cached.refreshed(names: names, stillAttached: { attached.contains($0.index) },
+                                           resolve: physicalPort(named:))
+        lock.withLock {
+            if !request.isCancelled { inventory = current; discovery = scan }
+        }
         var active: RawLinks = [:]
         for port in current.ports {
-            guard let row = table[port.index] else { throw Reason.io }
+            guard let row = table[port.index]?.header else { throw Reason.io }
             guard HardwarePort.isUp(flags:row.ifm_flags) else { continue }
             var connected: Int32 = 0
             let code = ps_media_active(port.name, &connected)
@@ -266,7 +340,7 @@ public final class LocalMetricSource: MetricSource, @unchecked Sendable {
         let alias = UInt64(bitPattern: Int64(hasher.finalize()))
         return PhysicalPort(name: name, index: index, alias: alias, entry: entry)
     }
-    private func linkTable() throws -> ([UInt32: if_msghdr2], Stamp) {
+    private func linkTable() throws -> ([UInt32: LinkRow], Stamp) {
         var mib = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
         var size = 0
         guard sysctl(&mib, 6, nil, &size, nil, 0) == 0, size > 0, size <= 16 * 1024 * 1024 else { throw Reason.io }
@@ -275,7 +349,7 @@ public final class LocalMetricSource: MetricSource, @unchecked Sendable {
         guard ok == 0 else { throw sourceError(errno) }
         let sampled = Stamp.now
         return try data.withUnsafeBytes { bytes in
-            var offset = 0, rows: [UInt32: if_msghdr2] = [:]
+            var offset = 0, rows: [UInt32: LinkRow] = [:]
             while offset < size {
                 guard size - offset >= 4 else { throw Reason.invalid }
                 let length = Int(bytes.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
@@ -283,7 +357,13 @@ public final class LocalMetricSource: MetricSource, @unchecked Sendable {
                 if bytes[offset+3] == RTM_IFINFO2 {
                     guard length >= MemoryLayout<if_msghdr2>.size else { throw Reason.invalid }
                     let m = bytes.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
-                    rows[UInt32(m.ifm_index)] = m
+                    // Only interpret a leading RTA_IFP. Older/unusual layouts
+                    // use the original system name lookups above.
+                    let start = offset + MemoryLayout<if_msghdr2>.size
+                    let leading = (m.ifm_addrs & (2 * RTA_IFP - 1)) == RTA_IFP
+                    let name = leading ? LinkRow.interfaceName(UnsafeRawBufferPointer(rebasing: bytes[start..<(offset + length)]),
+                                                               index: m.ifm_index) : nil
+                    rows[UInt32(m.ifm_index)] = LinkRow(header: m, name: name)
                 }
                 offset += length
             }

@@ -23,29 +23,40 @@ struct MenuDetail: View {
                         Text("本机性能").font(.system(size: 17, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 0)
-                        Text(frame.map { timeOfDay($0.published.wall) } ?? "采样中")
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(MonitorInk.muted)
-                            .accessibilityLabel("更新于 " + (frame.map { timeOfDay($0.published.wall) } ?? "采样中"))
-                    }
-                    ThemeSelection(store: store, menu: true, compact: true)
-                    MenuMetricSelection(store: store, toggle: toggleMetric)
-                    if store.visibleModules.contains(.cpu) || store.visibleModules.contains(.memory) {
-                        HStack(alignment: .top, spacing: 8) {
-                            if store.visibleModules.contains(.cpu) { summaryTile(cpu: true) }
-                            if store.visibleModules.contains(.memory) { summaryTile(cpu: false) }
+                        LiveSection(updates: store.menuUpdates) {
+                            Text(frame.map { timeOfDay($0.published.wall) } ?? "采样中")
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(MonitorInk.muted)
+                                .accessibilityLabel("更新于 " + (frame.map { timeOfDay($0.published.wall) } ?? "采样中"))
                         }
                     }
-                    if store.visibleModules.contains(.disk) {
-                        group("启动数据卷所在 APFS 共享容器", symbol: "internaldrive", color: palette.disk.color,
-                              first: ("容器已用", .capacityUsed), second: ("容器可用", .capacityFree), note: frame.capacityNote)
-                        Divider()
-                        group("启动盘所在物理整盘", symbol: "arrow.left.arrow.right", color: palette.disk.color,
-                              first: ("读取", .diskRead), second: ("写入", .diskWrite))
+                    ThemeSelection(store: store, menu: true, compact: true)
+                    if store.readoutStyle.location != .icon {
+                        ReadoutLayoutPicker(store: store)
+                        if store.readoutStyle.layout == .custom {
+                            ReadoutGridEditor(store: store)
+                            Divider()
+                        }
                     }
-                    if store.visibleModules.contains(.network) {
-                        group("活动物理网络", symbol: "network", color: palette.network.color,
-                              first: ("接收", .netRx), second: ("发送", .netTx))
+                    MenuMetricSelection(store: store, toggle: toggleMetric)
+                    LiveSection(updates: store.menuUpdates) {
+                        if store.visibleModules.contains(.cpu) || store.visibleModules.contains(.memory) {
+                            HStack(alignment: .top, spacing: 8) {
+                                if store.visibleModules.contains(.cpu) { summaryTile(cpu: true) }
+                                if store.visibleModules.contains(.memory) { summaryTile(cpu: false) }
+                            }
+                        }
+                        if store.visibleModules.contains(.disk) {
+                            group("启动数据卷所在 APFS 共享容器", symbol: "internaldrive", color: palette.disk.color,
+                                  first: ("容器已用", .capacityUsed), second: ("容器可用", .capacityFree), note: frame.capacityNote)
+                            Divider()
+                            group("启动盘所在物理整盘", symbol: "arrow.left.arrow.right", color: palette.disk.color,
+                                  first: ("读取", .diskRead), second: ("写入", .diskWrite))
+                        }
+                        if store.visibleModules.contains(.network) {
+                            group("活动物理网络", symbol: "network", color: palette.network.color,
+                                  first: ("接收", .netRx), second: ("发送", .netTx))
+                        }
                     }
                     ForEach([DisplayModule.swap, .battery, .processes].filter(store.visibleModules.contains), id: \.self) { module in
                         ExtraPanel(module: module, metrics: additional, palette: palette, compact: true)
@@ -59,11 +70,16 @@ struct MenuDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            HStack(spacing: 12) {
-                Button(action: restore) { Label("打开主窗口", systemImage: "macwindow") }
+            HStack(spacing: 7) {
+                Button("打开主窗口", action: restore)
                     .focused($focused, equals: .restore)
                     .keyboardShortcut(.defaultAction)
                 Spacer()
+                Button { store.togglePin() } label: {
+                    Image(systemName: store.readoutStyle.location.showsStrip ? "pin.fill" : "pin")
+                }
+                .help(store.readoutStyle.location.showsStrip ? "取消浮条，返回菜单栏" : "固定读数为常驻浮条")
+                .accessibilityLabel(store.readoutStyle.location.showsStrip ? "取消浮条" : "固定读数")
                 Button(action: settings) { Image(systemName: "gearshape") }
                     .focused($focused, equals: .settings)
                     .accessibilityLabel("显示设置").help("显示设置（⌘,）")
@@ -183,65 +199,74 @@ struct MenuMetricSelection: View {
         let available = store.selectableMetrics
         if !available.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text("菜单栏显示").fontWeight(.semibold)
-                    Spacer()
-                    Text("可多选 · 已选 " + String(selected.count) + " 项")
-                        .foregroundStyle(MonitorInk.muted)
-                }
-                .font(.system(size: 11))
-                HStack(spacing: 5) {
-                    ForEach(available, id: \.self) { group in
-                        let active = selected.contains(group)
-                        let last = active && selected.count == 1
-                        Button { toggle(group) } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(active ? palette.primary.color : MonitorInk.muted)
-                                Text(group.menuLabel)
+                let custom = store.readoutStyle.layout == .custom
+                if !custom {
+                    HStack {
+                        Text("菜单栏显示").fontWeight(.semibold)
+                        Spacer()
+                        Text("可多选 · 已选 " + String(selected.count) + " 项")
+                            .foregroundStyle(MonitorInk.muted)
+                    }
+                    .font(.system(size: 11))
+                    HStack(spacing: 5) {
+                        ForEach(available, id: \.self) { group in
+                            let active = selected.contains(group)
+                            let last = active && selected.count == 1
+                            Button { toggle(group) } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(active ? palette.primary.color : MonitorInk.muted)
+                                    Text(group.menuLabel)
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(active ? palette.primary.color.opacity(0.14) : Color.primary.opacity(0.055),
+                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .contentShape(Rectangle())
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 28)
-                            .background(active ? palette.primary.color.opacity(0.14) : Color.primary.opacity(0.055),
-                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(group.menuLabel)
+                            .accessibilityValue(active ? "已选中" : "未选中")
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                            .help(last ? "至少保留一项，请先选择其他指标" : (active ? "从菜单栏移除" : "添加到菜单栏"))
+                            .accessibilityHint(last ? "至少保留一项，请先选择其他指标" : "")
+                        }
+                    }
+                }
+                if store.readoutStyle.icons == .text {
+                    Text("纯文字模式下隐藏图标和统计图，已选图表会保留。")
+                        .font(.caption).foregroundStyle(MonitorInk.muted)
+                } else {
+                    HStack {
+                        Text("显示统计图").fontWeight(.semibold)
+                        Spacer()
+                        let allOn = selected.allSatisfy(store.statusCharts.contains)
+                        Button(allOn ? "全部关闭" : "全部开启") {
+                            store.setCharts(selected, enabled: !allOn)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(group.menuLabel)
-                        .accessibilityValue(active ? "已选中" : "未选中")
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                        .help(last ? "至少保留一项，请先选择其他指标" : (active ? "从菜单栏移除" : "添加到菜单栏"))
-                        .accessibilityHint(last ? "至少保留一项，请先选择其他指标" : "")
+                        .foregroundStyle(palette.primary.color)
+                        .accessibilityLabel(allOn ? "关闭所选指标的全部统计图" : "开启所选指标的全部统计图")
                     }
-                }
-                HStack {
-                    Text("显示统计图").fontWeight(.semibold)
-                    Spacer()
-                    let allOn = store.visibleCharts.count == selected.count
-                    Button(allOn ? "全部关闭" : "全部开启") {
-                        store.setCharts(selected, enabled: !allOn)
+                    .font(.system(size: 11))
+                    .padding(.top, 3)
+                    HStack(spacing: 5) {
+                        ForEach(available, id: \.self) { group in
+                            let active = selected.contains(group)
+                            let title = custom && (group == .disk || group == .network) ? group.menuLabel : group.chartName
+                            Toggle(title, isOn: Binding(
+                                get: { active && store.statusCharts.contains(group) },
+                                set: { store.setCharts([group], enabled: $0) }))
+                                .toggleStyle(.checkbox)
+                                .controlSize(.small)
+                                .frame(maxWidth: .infinity)
+                                .disabled(!active)
+                                .help(active ? group.chartHint(custom: custom) : "先选择" + group.menuLabel)
+                                .accessibilityLabel(custom ? group.chartHint(custom: true) : group.menuLabel + "，" + group.chartName)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(palette.primary.color)
-                    .accessibilityLabel(allOn ? "关闭所选指标的全部统计图" : "开启所选指标的全部统计图")
+                    .tint(palette.primary.color)
                 }
-                .font(.system(size: 11))
-                .padding(.top, 3)
-                HStack(spacing: 5) {
-                    ForEach(available, id: \.self) { group in
-                        let active = selected.contains(group)
-                        Toggle(group.chartName, isOn: Binding(
-                            get: { active && store.statusCharts.contains(group) },
-                            set: { store.setCharts([group], enabled: $0) }))
-                            .toggleStyle(.checkbox)
-                            .controlSize(.small)
-                            .frame(maxWidth: .infinity)
-                            .disabled(!active)
-                            .help(active ? group.chartExplanation : "先选择" + group.menuLabel)
-                            .accessibilityLabel(group.menuLabel + "，" + group.chartName)
-                    }
-                }
-                .tint(palette.primary.color)
             }
         }
     }

@@ -32,10 +32,12 @@ public struct DisplayFrame: Sendable {
 public enum MetricFormat {
     private struct Scale {
         let divisor: Decimal
+        let plotDivisor: Double
         let unit: String
         let digits: Int
         init(_ divisor: Int, _ unit: String, _ digits: Int) {
-            self.divisor = Decimal(divisor); self.unit = unit; self.digits = digits
+            self.divisor = Decimal(divisor); self.plotDivisor = Double(divisor)
+            self.unit = unit; self.digits = digits
         }
     }
     private static let rates = [Scale(1,"B/s",0), Scale(1000,"kB/s",2), Scale(1_000_000,"MB/s",2), Scale(1_000_000_000,"GB/s",2)]
@@ -68,7 +70,22 @@ public enum MetricFormat {
                        accessibilityValue: (small ? "小于" : "") + text + " " + item.unit, state: .value, origin: nil)
     }
 
-    public static func render(_ snapshot: MetricSnapshot, nowNS: UInt64, locale: Locale = .current) -> DisplayFrame {
+    private static let groups: [ChartGroup: [Series]] = [
+        .cpu: [.cpu], .memory: [.memory], .disk: [.diskRead,.diskWrite], .network: [.netRx,.netTx]
+    ]
+
+    // Rates all have the same 10^9 multiplier. Compare the raw fractions exactly
+    // without allocating Decimal values for every historical sample.
+    private static func rateLess(_ a: Fraction, _ b: Fraction) -> Bool {
+        let left = a.numerator.multipliedFullWidth(by: b.denominator)
+        let right = b.numerator.multipliedFullWidth(by: a.denominator)
+        return (left.high, left.low) < (right.high, right.low)
+    }
+
+    public static func render(_ snapshot: MetricSnapshot, nowNS: UInt64, locale: Locale = .current,
+                              chartGroups: Set<ChartGroup> = Set(ChartGroup.allCases),
+                              fields selection: Set<Field>? = nil,
+                              chartIntervalNS: UInt64 = 1_000_000_000) -> DisplayFrame {
         var deadlines: [UInt64] = []
         func deadline(_ start: UInt64, _ offset: UInt64) -> UInt64 {
             let (result, overflow) = start.addingReportingOverflow(offset)
@@ -104,29 +121,53 @@ public enum MetricFormat {
             case .interrupted: return status("更新中断", .interrupted)
             }
         }
-        let fields: [Field: Readout] = [
-            .cpu: read(snapshot.cpuPct,.cpu, { $0.decimal }), .memoryPct: read(snapshot.memoryPct,.memoryPct, { $0.decimal }),
-            .memoryUsed: read(snapshot.memoryUsedB,.memoryUsed, { Decimal($0) }), .memoryTotal: read(snapshot.memoryTotalB,.memoryTotal, { Decimal($0) }),
-            .capacityUsed: read(snapshot.capacity,.capacityUsed, { Decimal($0.usedB) }), .capacityFree: read(snapshot.capacity,.capacityFree, { Decimal($0.availableB) }),
-            .diskRead: read(snapshot.diskRead,.diskRead, { $0.decimal }), .diskWrite: read(snapshot.diskWrite,.diskWrite, { $0.decimal }),
-            .netRx: read(snapshot.netRx,.netRx, { $0.decimal }), .netTx: read(snapshot.netTx,.netTx, { $0.decimal })
-        ]
-        let groups: [ChartGroup: [Series]] = [.cpu: [.cpu], .memory: [.memory], .disk: [.diskRead,.diskWrite], .network: [.netRx,.netTx]]
+        var fields: [Field: Readout] = [:]
+        for field in Field.allCases where selection?.contains(field) ?? true {
+            fields[field] = switch field {
+            case .cpu: read(snapshot.cpuPct, field, { $0.decimal })
+            case .memoryPct: read(snapshot.memoryPct, field, { $0.decimal })
+            case .memoryUsed: read(snapshot.memoryUsedB, field, { Decimal($0) })
+            case .memoryTotal: read(snapshot.memoryTotalB, field, { Decimal($0) })
+            case .capacityUsed: read(snapshot.capacity, field, { Decimal($0.usedB) })
+            case .capacityFree: read(snapshot.capacity, field, { Decimal($0.availableB) })
+            case .diskRead: read(snapshot.diskRead, field, { $0.decimal })
+            case .diskWrite: read(snapshot.diskWrite, field, { $0.decimal })
+            case .netRx: read(snapshot.netRx, field, { $0.decimal })
+            case .netTx: read(snapshot.netTx, field, { $0.decimal })
+            }
+        }
         let start = nowNS > 60_000_000_000 ? nowNS - 60_000_000_000 : 0
         var charts: [ChartGroup: Chart] = [:]
-        for (group, keys) in groups {
-            var visible: [Series: [Point]] = [:]
+        for (group, keys) in groups where chartGroups.contains(group) {
+            let isRate = group == .disk || group == .network
+            var visible: [Series: ArraySlice<Point>] = [:]
+            var peak: Fraction?
             for key in keys {
-                visible[key] = (snapshot.history.series[key] ?? []).filter { $0.timeNS >= start && $0.timeNS <= nowNS }
+                guard let history = snapshot.history.series[key] else { continue }
+                let points = history.drop(while: { $0.timeNS < start }).prefix(while: { $0.timeNS <= nowNS })
+                visible[key] = points
+                if isRate {
+                    for point in points {
+                        if let raw = point.raw, peak.map({ rateLess($0, raw) }) ?? true { peak = raw }
+                    }
+                }
             }
-            let peak = visible.values.flatMap { $0 }.compactMap { $0.raw?.decimal }.max() ?? 0
-            let unit = scale(peak, group == .disk || group == .network ? rates : percent)
+            let unit = isRate ? scale(peak?.decimal ?? 0, rates) : percent[0]
+            // Only plot geometry uses floating point. Text and unit boundaries
+            // retain decimal half-up rounding and the original counters.
             charts[group] = Chart(chartUnit: unit.unit, series: visible.mapValues { points in
-                points.map { point in ChartPoint(timeNS: point.timeNS, segment: point.segment, sequence: point.sequence,
-                    value: point.raw.map { NSDecimalNumber(decimal: $0.decimal / unit.divisor).doubleValue }) }
+                points.map { point in
+                    let value = point.raw.map {
+                        Double($0.numerator) * Double($0.multiplier) / Double($0.denominator) / unit.plotDivisor
+                    }
+                    return ChartPoint(timeNS: point.timeNS, segment: point.segment, sequence: point.sequence, value: value)
+                }
             })
             if let first = visible.values.compactMap({ $0.first?.timeNS }).min() {
-                deadlines.append(deadline(first, 60_000_000_001))
+                // Let the next regular frame retire old points. Do not wake the UI
+                // again a few milliseconds after a regular frame just for chart aging.
+                // Reading expiry deadlines above remain independent and exact.
+                deadlines.append(max(deadline(first, 60_000_000_001), deadline(deadline(nowNS, chartIntervalNS), 300_000_000)))
             }
         }
         return DisplayFrame(sequence: snapshot.sequence, published: snapshot.published, fields: fields,

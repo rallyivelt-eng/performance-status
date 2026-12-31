@@ -314,7 +314,7 @@ private final class QASource: MetricSource, @unchecked Sendable {
 /// Captures the application's own mounted views when a QA host requests evidence.
 @MainActor
 enum MenuBarEvidence {
-    static func capture(status: NSStatusItem?, details: NSPopover?, window: NSWindow, settings: NSWindow?, qa: QAChannel) {
+    static func capture(status: NSStatusItem?, strip: ReadoutPanel?, details: NSPopover?, window: NSWindow, settings: NSWindow?, qa: QAChannel) {
         guard let path = ProcessInfo.processInfo.environment["PS_QA_CAPTURE_DIRECTORY"],
               !path.isEmpty, let button = status?.button, button.window != nil else {
             qa.emit(["event": "captureFailed", "reason": "缺少输出目录或状态按钮"])
@@ -328,6 +328,9 @@ enum MenuBarEvidence {
         button.appearance = NSApp.appearance
         do {
             try write(button, to: directory.appendingPathComponent("status-\(theme).png"))
+            if let strip, strip.isVisible, let view = strip.contentView {
+                try write(view, to: directory.appendingPathComponent("strip-\(theme).png"))
+            }
             if window.isVisible, let content = window.contentView {
                 try write(content, to: directory.appendingPathComponent("window-\(theme).png"))
             }

@@ -48,7 +48,9 @@ public actor Sampler {
     private var last: MetricSnapshot?
     private var runner: Task<Void, Never>?
     private var epoch: UInt64 = 0, sequence: UInt64 = 0, nextID: UInt64 = 0
-    private var nextSlowNS: UInt64 = 0
+    private var nextTopologyNS: UInt64 = 0
+    private var nextCapacityNS: UInt64 = 0
+    private var capacityVisible = true
     private var sleeping = false, terminated = false
 
     public init(source: any MetricSource = LocalMetricSource(), clock: SamplingClock = .continuous,
@@ -67,6 +69,19 @@ public actor Sampler {
             stream.onTermination = { [weak self] _ in Task { await self?.unsubscribe(id) } }
         }
     }
+    /// Disk throughput has its own baseline. Container capacity has no
+    /// history and is only displayed in the dashboard and open popover.
+    public func setCapacityVisible(_ visible: Bool) {
+        guard capacityVisible != visible, !terminated else { return }
+        capacityVisible = visible
+        guard visible, !sleeping, runner != nil else { return }
+        let now = clock.now().monoNS
+        if now >= nextCapacityNS, requests[.capacity] == nil, replies[.capacity] == nil {
+            launch(.capacity, start: now)
+            nextCapacityNS = now + 5_000_000_000
+        }
+    }
+
     private func unsubscribe(_ id: UUID) { subscriptions[id] = nil }
     public func start() {
         guard runner == nil, !terminated, !sleeping else { return }
@@ -78,7 +93,7 @@ public actor Sampler {
         runner?.cancel(); runner = nil
         for request in requests.values { request.cancel() }
         // Physically running work retains its slot until its own completion.
-        replies.removeAll(); currentIDs.removeAll(); metrics.reset(); nextSlowNS = 0
+        replies.removeAll(); currentIDs.removeAll(); metrics.reset(); nextTopologyNS = 0; nextCapacityNS = 0
         source.reset()
     }
     public func willSleep() {
@@ -143,6 +158,10 @@ public actor Sampler {
         }
     }
     private func publish(_ time: Stamp) {
+        if !capacityVisible, let origin = metrics.capacity.origin,
+           time.monoNS >= origin.at.monoNS, time.monoNS - origin.at.monoNS >= 10_000_000_000 {
+            metrics.capacity = .warming
+        }
         sequence &+= 1
         let snapshot = metrics.snapshot(session, epoch, sequence, time)
         last = snapshot; observe?(.published(snapshot))
@@ -159,10 +178,13 @@ public actor Sampler {
                 }
                 flush(start)
                 for kind: SourceKind in [.cpu, .memory, .disk, .links] { launch(kind, start: start.monoNS) }
-                if start.monoNS >= nextSlowNS {
-                    launch(.capacity, start: start.monoNS); launch(.topology, start: start.monoNS)
-                    // Keep the five-second schedule on the stable phase despite timer jitter.
-                    nextSlowNS = tick + 5_000_000_000
+                if capacityVisible && start.monoNS >= nextCapacityNS {
+                    launch(.capacity, start: start.monoNS)
+                    nextCapacityNS = tick + 5_000_000_000
+                }
+                if start.monoNS >= nextTopologyNS {
+                    launch(.topology, start: start.monoNS)
+                    nextTopologyNS = tick + 5_000_000_000
                 }
                 try await clock.sleepUntil(start.monoNS + 700_000_000)
                 guard !Task.isCancelled, epoch == generation else { return }

@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import queue
+import statistics
 import subprocess
 import threading
 import time
@@ -110,12 +111,22 @@ def real(candidate, captures):
     assert not hidden["visible"] and not hidden["miniaturized"] and hidden["receipt"]
     if captures:
         screenshot(hidden, captures / "real-receipt.png", "receiptWindowNumber")
-    candidate.wait("publish", lambda row: row["sequence"] >= hidden["sequence"] + 4)
+    # Wait past both the 5s query interval and 10s expiry; do not mistake
+    # cached capacity for fresh data after reopening the menu.
+    candidate.wait("publish", lambda row: row["sequence"] >= hidden["sequence"] + 12, timeout=17)
     candidate.window(visible=False, receipt=False)
+    assert not any(row["event"] == "attempt" and row["source"] == "capacity"
+                   and row["timeNS"] > hidden["timeNS"] + 1_000_000_000 for row in candidate.records)
+    latest = next(row for row in reversed(candidate.records)
+                  if row["event"] == "present" and row["surface"] == "status")
+    assert latest["chartUnits"] == {}, "未选择菜单栏统计图时不应生成后台曲线"
     candidate.send("menu")
     opened = candidate.wait("menuOpened")
-    menu = candidate.wait("present", lambda row: row["surface"] == "menu" and row["sequence"] >= opened["sequence"] + 1)
+    menu = candidate.wait("present", lambda row: row["surface"] == "menu" and row["sequence"] > opened["sequence"]
+                          and row["fields"]["capacityFree"]["unit"], timeout=6)
     assert expected <= menu["fields"].keys()
+    assert set(menu["chartUnits"]) == {"cpu", "memory"}
+    print("重新打开菜单后容量恢复耗时 %.3f s" % ((menu["timeNS"] - opened["timeNS"]) / 1e9), flush=True)
     if captures:
         screenshot(opened, captures / "real-detail.png", "detailsWindowNumber")
     tracked = candidate.wait("present", lambda row: row["surface"] == "menu"
@@ -509,18 +520,242 @@ def theme_preferences(app, records):
     print("六套主题、收起后独立切色、恢复跟随、两次重启及原宽度验证通过", flush=True)
 
 
+def placement_preferences(app, records):
+    suite = str(uuid.uuid4())
+    saved = None
+    for phase in range(3):
+        c = Candidate(app, "--fixtures", preferences_id=suite)
+        try:
+            c.wait("qaReady")
+            window_frame(c, lambda f: f["sequence"] >= 3)
+            if phase == 0:
+                c.window(location="menu", stripVisible=False, economy=False)
+                c.send("metric-disk", "metric-network", "charts-on", "pin", "economy-on")
+                start = c.window(location="floating", stripVisible=True, folded=False)
+                assert 0 < start["statusWidth"] <= 36
+                c.send("minimize")
+                c.wait("hide")
+                c.send("conceal-status")
+                c.wait("publish", lambda f: f["sequence"] > start["sequence"] + 5)
+                expanded = c.window(visible=False, statusVisible=False, stripVisible=True, folded=False)
+                assert expanded["economy"]
+                updates = [r["sequence"] for r in c.records if r["event"] == "present" and r["surface"] == "status"
+                           and r["sequence"] > start["sequence"]]
+                assert len(updates) >= 2 and all(y - x == 2 for x, y in zip(updates, updates[1:])), updates
+                c.send("strip-fold")
+                folded = c.window(stripVisible=True, folded=True, dashboardLive=False)
+                assert folded["stripWidth"] < expanded["stripWidth"]
+                c.wait("publish", lambda row: row["sequence"] >= folded["sequence"] + 2)
+                idle = c.window(folded=True)
+                assert idle["sequence"] > folded["sequence"]
+                assert not any(row["event"] == "present" and row["sequence"] > folded["sequence"]
+                               for row in c.records), "只有折叠图标时不应持续生成展示帧"
+                c.send("strip-fold", "strip-menu")
+                c.wait("menuOpened")
+                opened = c.wait("present", lambda r: r["surface"] == "menu")
+                assert opened["sequence"] >= idle["sequence"]
+                c.wait("present", lambda r: r["surface"] == "menu" and r["sequence"] == opened["sequence"] + 1)
+                c.send("dismiss-menu")
+                c.wait("menuClosed")
+                c.send("reveal-status", "restore", "location-both")
+                c.wait("restore")
+                widths = []
+                for size in ["small", "regular", "large"]:
+                    c.send("size-" + size)
+                    state = c.window(size=size, location="both", stripVisible=True)
+                    widths.append((state["statusWidth"], state["stripWidth"]))
+                assert all(a[0] < b[0] and a[1] < b[1] for a,b in zip(widths, widths[1:]))
+                c.send("layout-inline", "icons-mono", "side-right")
+                single = c.window(layout="inline", icons="mono", side="right")
+                assert single["statusWidth"] > widths[-1][0]
+                c.send("icons-text")
+                plain = c.window(icons="text", statusCharts=[])
+                assert plain["statusWidth"] < single["statusWidth"]
+                c.send("icons-mono", "layout-compact")
+                corners = []
+                for corner in ["topLeft", "topRight", "bottomLeft", "bottomRight"]:
+                    c.send("corner-" + corner)
+                    state = c.window(corner=corner)
+                    corners.append((state["stripX"],state["stripY"]))
+                assert len(set(corners)) == 4, corners
+                c.send("strip-move")
+                custom = c.window()
+                saved = (custom["stripX"], custom["stripY"])
+                assert saved not in corners
+                c.send("strip-fold")
+                c.window(folded=True)
+            elif phase == 1:
+                c.window(location="both", economy=True, size="large", icons="mono", side="right",
+                         layout="compact", stripVisible=True, folded=True)
+                c.send("strip-fold")
+                recovered = c.window(folded=False, stripVisible=True)
+                assert (recovered["stripX"], recovered["stripY"]) == saved
+                c.send("location-icon")
+                assert c.window(stripVisible=False)["statusWidth"] <= 36
+                c.send("style-reset")
+                c.window(location="menu", icons="color", size="regular", side="left", stripVisible=False)
+            else:
+                c.window(location="menu", layout="compact", stripVisible=False)
+                c.send("reset-test-preferences")
+            c.finish()
+        finally:
+            c.cleanup()
+            records.extend(c.records)
+    print("读数位置、手动收起、模拟菜单隐藏、图标与字号、四角与自定义位置、重启恢复通过", flush=True)
+
+
+def grid_preferences(app, records):
+    suite = str(uuid.uuid4())
+    full = ["cpu", "memory", "diskRead", "diskWrite", "netRx", "netTx"]
+    for restart in (False, True):
+        c = Candidate(app, "--fixtures", preferences_id=suite)
+        try:
+            c.wait("qaReady")
+            c.wait("publish", lambda row: row["sequence"] >= 3)
+            if not restart:
+                c.window(layout="compact", slots=[])
+                c.send("metric-disk", "metric-network", "layout-custom")
+                c.window(slots=full, menuColumns=3)
+                c.send("count-1", "cell-0-netTx", "charts-on")
+                single = c.window(slots=["netTx"], menuColumns=1, statusMetrics=["network"])
+                assert "网络发送" in single["statusTitle"] and "网络接收" not in single["statusTitle"]
+                c.send("remove-0", "count-0", "count-7")
+                c.window(slots=["netTx"])
+                c.send("minimize")
+                c.wait("hide")
+                c.wait("present", lambda r: r["surface"] == "status" and set(r["fields"]) == {"netTx"}
+                       and r["sequence"] > single["sequence"])
+                for field in full:
+                    c.send("cell-0-" + field)
+                    c.window(slots=[field])
+                c.send("cell-0-cpu", "count-6", "columns-6", "charts-on")
+                wide = c.window(slots=full, menuColumns=6)
+                c.send("columns-1", "location-both")
+                vertical = c.window(stripVisible=True, slots=full, menuColumns=3, stripColumns=1)
+                assert wide["statusWidth"] > vertical["statusWidth"] > single["statusWidth"]
+                for count in range(1, 7):
+                    c.send(f"count-{count}")
+                    for columns in range(1, count + 1):
+                        c.send(f"columns-{columns}")
+                        r = c.window(stripColumns=columns, slots=full[:count],
+                                     menuColumns=max(columns, (count+1)//2))
+                        assert r["stripHeight"] == 12 + 21*((count + columns - 1)//columns)
+                c.send("count-4", "columns-2", "cell-0-diskWrite", "cell-1-netRx", "remove-2")
+                c.window(slots=["diskWrite", "netRx", "cpu"])
+                c.send("hide-disk", "cell-0-cpu")
+                c.window(slots=["cpu", "netRx"])
+                c.send("show-disk", "icons-text", "economy-on")
+                c.window(slots=["diskWrite", "cpu", "netRx"], statusCharts=[])
+                c.send("layout-inline")
+                c.window(slots=[], statusMetrics=["cpu", "memory", "disk", "network"])
+                c.send("layout-custom")
+            else:
+                c.window(layout="custom", location="both", slots=["diskWrite", "cpu", "netRx"],
+                         stripColumns=2, menuColumns=2, economy=True, icons="text")
+                c.send("hide-all")
+                c.window(slots=[], stripVisible=False)
+                c.send("show-all")
+                c.window(slots=["diskWrite", "cpu", "netRx"], stripVisible=True)
+                c.send("style-reset")
+                c.window(layout="compact", slots=[], location="menu")
+                c.send("reset-test-preferences")
+            c.finish()
+        finally:
+            c.cleanup()
+            records.extend(c.records)
+    print("独立六项、1×1、21 种行列组合、交换与替换、隐藏恢复、布局切换、重启和重置通过", flush=True)
+
+
+def measure_usage(app, records, seconds, background=False, economy=False):
+    """Profile an isolated process; do not log process names or change real preferences."""
+    c = Candidate(app, "--usage-only")
+    def measure(label, visible):
+        def sample():
+            c.send("usage")
+            usage = c.wait("usage")
+            state = c.window(visible=visible, statusMetrics=["cpu", "memory", "disk", "network"],
+                             statusCharts=[] if label in ("noCharts", "folded") else ["cpu", "memory"])
+            if background:
+                assert state["location"] == ("menu" if label == "menu" else "floating")
+                assert state["stripVisible"] == (label != "menu")
+                assert state["folded"] == (label == "folded")
+            return usage, state["sequence"]
+
+        start = time.monotonic()
+        points = [sample()]
+        for offset in range(5, seconds + 1, 5):
+            time.sleep(max(0, start + offset - time.monotonic()))
+            points.append(sample())
+        first, last = points[0][0], points[-1][0]
+        elapsed = (last["timeNS"] - first["timeNS"]) / 1e9
+        cpu = [100 * (last[k] - first[k]) / elapsed for k in ("ownCPU", "childCPU")]
+        memory = [point["footprintB"] / 2**20 for point, _ in points]
+        frames = points[-1][1] - points[0][1]
+        print(f"{label} {elapsed:.2f}s, {frames} frames, CPU {cpu[0]:.2f}% + {cpu[1]:.2f}% child"
+              f" = {sum(cpu):.2f}%, footprint MiB median {statistics.median(memory):.2f}"
+              f" [{min(memory):.2f}, {max(memory):.2f}]", flush=True)
+        assert frames >= elapsed * 0.95 and not last["dropped"], "采样间隔或观察不完整"
+
+    try:
+        c.wait("qaReady", lambda r: r["lightweight"])
+        c.send("metric-disk", "metric-network", "charts-off", "chart-cpu", "chart-memory",
+               "mode-light", "background-sky", "palette-glacier", "palette-menu-blossom")
+        if background:
+            if economy:
+                c.send("economy-on")
+                c.window(economy=True)
+            c.send("minimize")
+            c.wait("hide")
+            time.sleep(12)
+            measure("menu", False)
+            c.send("corner-bottomRight", "pin")
+            time.sleep(3)
+            measure("strip", False)
+            c.send("strip-fold")
+            time.sleep(3)
+            measure("folded", False)
+            assert not any(row["event"] == "menuOpened" for row in c.records), "测量期间详情曾打开，请重测"
+            c.finish()
+            return
+        time.sleep(64)  # 测完整的 60 秒历史，避免只测刚启动时的空图。
+        measure("window", True)
+        c.send("minimize")
+        c.wait("hide")
+        time.sleep(5)
+        measure("hidden", False)
+        c.send("charts-off")
+        time.sleep(2)
+        measure("noCharts", False)
+        c.finish()
+    finally:
+        c.cleanup()
+        records.extend(c.records)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[1] / "build/Release/PerformanceStatus.app")
     parser.add_argument("--captures", type=pathlib.Path)
     parser.add_argument("--evidence", type=pathlib.Path)
-    parser.add_argument("--mode", choices=("real", "fixtures", "child", "settings", "multi", "themes", "charts", "appearance", "both"), default="both")
+    parser.add_argument("--mode", choices=("real", "fixtures", "child", "settings", "multi", "themes", "charts", "appearance", "placement", "grid", "usage", "background", "both"), default="both")
+    parser.add_argument("--seconds", type=int, default=40, help="usage 每个工况的秒数，5 的正整数倍")
+    parser.add_argument("--economy", action="store_true", help="后台开销测试启用节能模式")
     args = parser.parse_args()
+    if args.economy and args.mode != "background":
+        parser.error("--economy 需要 --mode background")
+    if args.mode in ("usage", "background") and (args.seconds < 5 or args.seconds % 5):
+        parser.error("--seconds 必须为 5 的正整数倍")
     if args.captures:
         args.captures.mkdir(mode=0o700, parents=True, exist_ok=True)
     records = []
     try:
         scenarios = {"real": (real, ()), "fixtures": (injected, ("--fixtures",)), "child": (active_child, ())}
+        if args.mode in ("grid", "both"):
+            grid_preferences(args.app.resolve(), records)
+        if args.mode in ("placement", "both"):
+            placement_preferences(args.app.resolve(), records)
+        if args.mode in ("usage", "background"):
+            measure_usage(args.app.resolve(), records, args.seconds, background=args.mode == "background", economy=args.economy)
         if args.mode in ("appearance", "both"):
             appearance_preferences(args.app.resolve(), records)
         if args.mode in ("charts", "both"):

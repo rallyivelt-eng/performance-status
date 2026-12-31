@@ -116,6 +116,41 @@ final class SamplerTests: XCTestCase {
         var ended = await sampler.updates().makeAsyncIterator()
         let final = await ended.next(); XCTAssertNil(final)
     }
+    func testCapacityPausesWithoutStoppingDiskAndResumesOnce() async throws {
+        let time = ManualTime(), source = TestSource(time), log = Events()
+        let sampler = Sampler(source: source, clock: time.clock, observe: log.add)
+        let second: UInt64 = 1_000_000_000
+        func attempts(_ kind: SourceKind) -> Int {
+            log.all.filter { if case let .attempted(actual, _, _) = $0 { return actual == kind }; return false }.count
+        }
+        await sampler.setCapacityVisible(false)
+        await sampler.start()
+        for tick: UInt64 in 0...6 {
+            time.set(tick * second)
+            try await waitFor { log.all.filter { if case let .endpoint(r) = $0 { return r.kind == .disk }; return false }.count > Int(tick) }
+            time.set(tick * second + 700_000_000)
+            try await waitFor { log.snapshots.count > Int(tick) }
+        }
+        XCTAssertEqual(attempts(.capacity), 0)
+        XCTAssertEqual(attempts(.disk), 7)
+        XCTAssertNotNil(log.snapshots.last?.diskRead.value)
+        await sampler.setCapacityVisible(true)
+        await sampler.setCapacityVisible(false)
+        await sampler.setCapacityVisible(true)
+        XCTAssertEqual(attempts(.capacity), 1)
+        source.gate.signal()
+        try await waitFor { log.all.contains { if case let .endpoint(r) = $0 { return r.kind == .capacity }; return false } }
+        time.set(7 * second)
+        try await waitFor { attempts(.disk) == 8 }
+        time.set(7 * second + 700_000_000)
+        try await waitFor { log.snapshots.count == 8 }
+        // The fixture reports its request count as free bytes. No reads
+        // happened in the background, so this is the first successful read.
+        XCTAssertEqual(log.snapshots.last?.capacity.value?.availableB, 1)
+        XCTAssertEqual(attempts(.capacity), 1)
+        await sampler.stop()
+    }
+
     func testNativeChildDeadlineAndCancellation() throws {
         let local = LocalMetricSource()
         let now = Stamp.now.monoNS

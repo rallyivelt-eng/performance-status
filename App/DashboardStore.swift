@@ -1,10 +1,24 @@
 import AppKit
+import Combine
 import PerformanceStatusCore
+
+// Only the live regions subscribe to frame changes. Preferences and window
+// chrome change independently, and a closed popover has no work to do.
+final class FrameUpdates: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+}
 
 @MainActor
 final class DashboardStore: ObservableObject {
-    @Published private(set) var frame: DisplayFrame?
+    private(set) var frame: DisplayFrame?
+    let dashboardUpdates = FrameUpdates()
+    let menuUpdates = FrameUpdates()
+    var menuOpen = false
     private(set) var projectionTimeNS: UInt64?
+    // Occlusion suspends updates without destroying the scroll view or its position.
+    var dashboardCovered = false
+    var dashboardLive: Bool { canDrawDashboard && !dashboardCovered }
+    var sampleSequence: UInt64 { raw?.sequence ?? 0 }
     @Published var canDrawDashboard = true
     @Published var hideFailed = false
     @Published private(set) var statusMetrics: Set<ChartGroup> = [.cpu, .memory]
@@ -17,8 +31,26 @@ final class DashboardStore: ObservableObject {
     @Published private(set) var theme: MonitorTheme = .aurora
     @Published private(set) var menuOverride: MonitorTheme?
     var menuTheme: MonitorTheme { menuOverride ?? theme }
+    @Published var backgroundEconomy = false {
+        didSet { if oldValue != backgroundEconomy { onStatusChange?() } }
+    }
+    @Published var readoutStyle = ReadoutStyle() {
+        didSet { if oldValue != readoutStyle { onStatusChange?() } }
+    }
+
+    func togglePin() {
+        var next = readoutStyle
+        next.location = next.location.showsStrip ? .menu : .floating
+        next.folded = false
+        readoutStyle = next
+    }
+
     @Published private(set) var statusCharts: Set<ChartGroup> = []
-    var visibleCharts: [ChartGroup] { compactMetrics.filter(statusCharts.contains) }
+    var visibleCharts: [ChartGroup] {
+        guard readoutStyle.icons != .text,
+              readoutStyle.location.showsNumbers || (readoutStyle.location.showsStrip && !readoutStyle.folded) else { return [] }
+        return compactMetrics.filter(statusCharts.contains)
+    }
     private var onStatusChange: (() -> Void)?
 
     func configureAppearance(preferences: UserDefaults?, refresh: @escaping () -> Void) {
@@ -26,10 +58,19 @@ final class DashboardStore: ObservableObject {
         backgroundTone = preferences?.string(forKey: "appearance.background").flatMap(BackgroundTone.init(rawValue:)) ?? .theme
         theme = preferences?.string(forKey: "appearance.theme").flatMap(MonitorTheme.init(rawValue:)) ?? .aurora
         menuOverride = preferences?.string(forKey: "appearance.menu").flatMap(MonitorTheme.init(rawValue:))
+        backgroundEconomy = preferences?.bool(forKey: "backgroundEconomy") ?? false
+        if let data = preferences?.data(forKey: "readoutStyle"),
+           let saved = try? JSONDecoder().decode(ReadoutStyle.self, from: data) {
+            readoutStyle = saved
+        }
         let charts = preferences?.stringArray(forKey: "menuBarCharts") ?? []
         statusCharts = Set(charts.compactMap(ChartGroup.init(rawValue:)))
         onStatusChange = { [weak self] in
             guard let self else { return }
+            preferences?.set(self.backgroundEconomy, forKey: "backgroundEconomy")
+            if let data = try? JSONEncoder().encode(self.readoutStyle) {
+                preferences?.set(data, forKey: "readoutStyle")
+            }
             preferences?.set(self.windowMode.rawValue, forKey: "appearance.mode")
             preferences?.set(self.backgroundTone.rawValue, forKey: "appearance.background")
             preferences?.set(self.theme.rawValue, forKey: "appearance.theme")
@@ -71,10 +112,72 @@ final class DashboardStore: ObservableObject {
     }
 
     // 隐藏模块只影响当前显示，不清空用户保存的组合。
-    var compactMetrics: [ChartGroup] {
+    private var legacyMetrics: [ChartGroup] {
         let available = selectableMetrics
         let selected = available.filter(statusMetrics.contains)
         return selected.isEmpty ? Array(available.prefix(1)) : selected
+    }
+
+    var availableItems: [ReadoutItem] {
+        let available = selectableMetrics
+        return ReadoutItem.allCases.filter { available.contains($0.group) }
+    }
+
+    var customItems: [ReadoutItem] {
+        let available = availableItems
+        let order = readoutStyle.slots ?? available.filter { statusMetrics.contains($0.group) }
+        var seen = Set<ReadoutItem>()
+        let items = order.filter { available.contains($0) && seen.insert($0).inserted }
+        return items.isEmpty ? Array(available.prefix(1)) : items
+    }
+
+    var compactMetrics: [ChartGroup] {
+        guard readoutStyle.layout == .custom else { return legacyMetrics }
+        var seen = Set<ChartGroup>()
+        return customItems.map(\.group).filter { seen.insert($0).inserted }
+    }
+
+    var gridItems: [ReadoutItem] { readoutStyle.layout == .custom ? customItems : [] }
+
+    var compactFields: [Field] {
+        readoutStyle.layout == .custom ? customItems.map(\.field) : compactMetrics.flatMap(\.statusFields)
+    }
+
+    // Keep hidden modules' cells in place so re-enabling a module restores them.
+    private func saveItems(_ items: [ReadoutItem]) {
+        let available = availableItems
+        guard !items.isEmpty, Set(items).count == items.count, items.allSatisfy(available.contains) else { return }
+        let previous = readoutStyle.slots ?? ReadoutItem.allCases.filter { statusMetrics.contains($0.group) }
+        var replacements = items.makeIterator()
+        var next = previous.compactMap { available.contains($0) ? replacements.next() : $0 }
+        next.append(contentsOf: replacements)
+        readoutStyle.slots = next
+    }
+
+    func setItemCount(_ count: Int) {
+        let available = availableItems
+        guard (1...6).contains(count), count <= available.count else { return }
+        let current = customItems
+        let pool = current + available.filter { !current.contains($0) }
+        saveItems(Array(pool.prefix(count)))
+    }
+
+    func setItem(_ item: ReadoutItem, at index: Int) {
+        var order = customItems
+        guard order.indices.contains(index), availableItems.contains(item) else { return }
+        if let old = order.firstIndex(of: item) {
+            order.swapAt(old, index)
+        } else {
+            order[index] = item
+        }
+        saveItems(order)
+    }
+
+    func removeItem(at index: Int) {
+        var order = customItems
+        guard order.count > 1, order.indices.contains(index) else { return }
+        order.remove(at: index)
+        saveItems(order)
     }
 
     var visibleFields: [Field] {
@@ -132,7 +235,42 @@ final class DashboardStore: ObservableObject {
 
     func receive(_ snapshot: MetricSnapshot) {
         raw = snapshot
+        // Keep the sampler's history while the only remaining UI is a static icon.
+        // Reopening a surface explicitly projects the latest raw snapshot.
+        if !dashboardLive && !menuOpen && !readoutStyle.location.showsNumbers &&
+            (!readoutStyle.location.showsStrip || readoutStyle.folded) {
+            expiry?.invalidate()
+            expiry = nil
+            return
+        }
+        if canDeferReadout(snapshot) { return }
         project()
+    }
+
+    // Skip at most one normal presentation. Keep the existing expiry timer
+    // armed so a stalled stream can never leave an expired value on screen.
+    private func canDeferReadout(_ sample: MetricSnapshot) -> Bool {
+        guard backgroundEconomy, !dashboardLive, !menuOpen, let frame,
+              sample.sequence == frame.sequence &+ 1,
+              sample.published.monoNS >= frame.published.monoNS,
+              sample.published.monoNS - frame.published.monoNS < 1_500_000_000,
+              let deadline = frame.nextDeadlineNS, now() < deadline else { return false }
+        func current(_ field: Field, _ reading: Reading<Fraction>) -> Bool {
+            if case .noActiveLink = reading, case .noActiveLink = frame.fields[field]?.state { return true }
+            guard let before = frame.fields[field]?.origin, let after = reading.origin else { return false }
+            return before.session == after.session && before.epoch == after.epoch
+        }
+        return compactFields.allSatisfy { field in
+            switch field {
+            case .cpu: current(field, sample.cpuPct)
+            case .memoryPct: current(field, sample.memoryPct)
+            case .diskRead: current(field, sample.diskRead)
+            case .diskWrite: current(field, sample.diskWrite)
+            case .netRx: current(field, sample.netRx)
+            case .netTx: current(field, sample.netTx)
+            default: false
+            }
+        }
     }
 
     func project(at override: UInt64? = nil) {
@@ -140,7 +278,20 @@ final class DashboardStore: ObservableObject {
         expiry = nil
         guard let raw else { return }
         let time = override ?? now()
-        let next = MetricFormat.render(raw, nowNS: time)
+        var charts = Set(visibleCharts)
+        if dashboardLive {
+            charts.formUnion(selectableMetrics)
+        } else if menuOpen {
+            // Only the two percentage dials in the menu need extra chart data.
+            charts.formUnion(selectableMetrics.filter { $0 == .cpu || $0 == .memory })
+        }
+        let compactFields = dashboardLive || menuOpen ? nil : Set(self.compactFields)
+        let next = MetricFormat.render(raw, nowNS: time, chartGroups: charts, fields: compactFields,
+                                       chartIntervalNS: compactFields != nil && backgroundEconomy ? 2_000_000_000 : 1_000_000_000)
+        // The native status button consumes onFrame directly. Hidden SwiftUI
+        // windows must not re-layout in response to background samples.
+        if dashboardLive { dashboardUpdates.objectWillChange.send() }
+        if menuOpen { menuUpdates.objectWillChange.send() }
         projectionTimeNS = time
         frame = next
         onFrame(next, time)
