@@ -1,0 +1,6 @@
+[
+ {"kernel":600, "user":400, "idle":700, "expected":null},
+ {"kernel":800, "user":200, "idle":700, "expected":30.0},
+ {"kernel":700, "user":0, "idle":700, "expected":0.0},
+ {"kernel":0, "user":0, "idle":0, "expected":null}
+]

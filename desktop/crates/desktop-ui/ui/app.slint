@@ -1,0 +1,324 @@
+import { AboutSlint } from "std-widgets.slint";
+// Generated models contain formatted readouts, never OS handles or device identifiers.
+export struct Tile {
+    title: string, value: string, note: string, line: string,
+    scale: string, index: int, valid: bool, selected: bool
+}
+export global Palette {
+    in property <bool> night;
+    in property <color> accent: #1565da;
+    out property <color> canvas: night ? #101822 : #eef4fc;
+    out property <color> surface: night ? #1a2432 : #ffffff;
+    out property <color> ink: night ? #edf5ff : #122842;
+    out property <color> muted: night ? #aec1d6 : #506580;
+    out property <color> rule: night ? #314053 : #dbe6f2;
+    out property <color> soft: night ? #243346 : #f3f7fc;
+    public pure function tone(i:int) -> color {
+        return i == 0 ? self.accent : i == 1 ? (night ? #c0abff : #7441ce) :
+            i == 2 ? (night ? #69cafa : #096eac) : i == 3 ? (night ? #ffb47a : #b5500d) :
+            i == 4 ? (night ? #60e7c6 : #037866) : (night ? #fda4c5 : #c03c70);
+    }
+}
+component Txt inherits Text {
+    color: Palette.ink;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+component Hint inherits Txt {color: Palette.muted; font-size: 12px;}
+component Chip inherits Rectangle {
+    in property<string> label;
+    in property<bool> selected;
+    in property<color> ink: Palette.accent;
+    callback triggered();
+    callback dropped(length, length);
+    height: 34px;
+    min-width: 28px;
+    border-radius: 9px;
+    border-color: focus.has-focus ? Palette.accent : root.selected ? root.ink.with-alpha(0.42) : Palette.rule;
+    border-width: 1px;
+    background: hit.pressed ? root.ink.with-alpha(0.20) : root.selected ? root.ink.with-alpha(0.10) : hit.has-hover ? Palette.soft : Palette.surface;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.triggered(); }
+    forward-focus: focus;
+    Txt {text: root.label; horizontal-alignment:center; font-size:13px; font-weight:600; color:root.selected ? root.ink : Palette.ink;}
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {root.triggered();return accept;}
+            return reject;
+        }
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked=>{focus.focus();root.triggered();}
+        pointer-event(ev)=>{
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left {
+               root.dropped(self.mouse-x,self.mouse-y);
+            }
+        }
+    }
+}
+component Card inherits Rectangle {
+    background:Palette.surface;border-width:1px;border-color:Palette.rule;border-radius:18px;
+}
+component Plot inherits Rectangle {
+    in property<string> first;
+    in property<string> second;
+    in property<int> index;
+    in property<bool> grid:true;
+    clip:true;
+    if grid: Rectangle {
+        for i in 4 : Rectangle {x:0;y:(parent.height - 2px)*i/3; height:1px;width:100%;background:Palette.rule;}
+    }
+    if first != "": Path {
+        width:100%;height:100%;viewbox-width:360;viewbox-height:80;
+        commands:root.first;stroke:Palette.tone(root.index);stroke-width:root.grid ? 2px : 1.5px;
+        fill:transparent;
+    }
+    if second != "": Path {
+        width:100%;height:100%;viewbox-width:360;viewbox-height:80;
+        commands:root.second;stroke:Palette.tone(root.index + 1);stroke-width:2px;fill:transparent;
+    }
+}
+component Heading inherits Rectangle {
+    in property<string> label;
+    in property<int> index;
+    height:24px;
+    Rectangle {x:0px;y:4px;width:4px;height:16px;border-radius:2px;background:Palette.tone(root.index);}
+    Txt {x:13px; text:root.label;font-size:16px;font-weight:650;}
+}
+component Gauge inherits Card {
+    in property<Tile> data;
+    VerticalLayout {
+        padding:20px;spacing:6px;
+        Heading {label:root.data.title;index:root.data.index;}
+        HorizontalLayout {
+            height:50px; spacing:8px;
+            Txt {text:root.data.value; font-weight:700; font-size:root.data.valid ? 37px : 22px;}
+            Hint {text:root.data.note;horizontal-alignment:right;horizontal-stretch:1;}
+        }
+        HorizontalLayout {
+            height:17px;
+            Hint {text:"最近 60 秒";}
+            Hint {text:root.data.scale;horizontal-alignment:right;}
+        }
+        Plot {first:root.data.line;index:root.data.index;vertical-stretch:1;}
+    }
+}
+component Pair inherits Card {
+    in property<Tile> a;
+    in property<Tile> b;
+    in property<string> heading;
+    in property<string> note;
+    in property<bool> disk;
+    in property<float> fraction;
+    in property<string> space;
+    in property<string> volume;
+    VerticalLayout {
+        padding:20px;spacing:7px;
+        Heading {label:root.heading;index:root.a.index;}
+        if root.disk: HorizontalLayout {
+            height:21px;spacing:5px;
+            Hint {text:root.volume;}
+            Txt {text:root.space; horizontal-alignment:right; font-size:13px;font-weight:550;horizontal-stretch:1;}
+        }
+        if root.disk: Rectangle {
+            height:5px;background:Palette.rule;border-radius:2.5px;
+            Rectangle {x:0px;height:100%;width:parent.width * root.fraction;background:Palette.tone(2);border-radius:2.5px;}
+        }
+        Hint {text:root.note;height:20px;}
+        HorizontalLayout {
+            spacing:12px; height:58px;
+            for entry in [root.a,root.b] : VerticalLayout {
+                spacing:1px;horizontal-stretch:1;
+                Txt {text:entry.title;color:Palette.tone(entry.index);font-size:13px;font-weight:600;}
+                Txt {text:entry.value;font-size:entry.valid ? 21px : 17px;font-weight:650;}
+            }
+        }
+        HorizontalLayout {
+            height:18px;
+            Hint {text:"最近 60 秒";}
+            Hint {text:root.a.scale;horizontal-alignment:right;}
+        }
+        Plot {first:root.a.line;second:root.b.line;index:root.a.index;vertical-stretch:1;}
+    }
+}
+export component Dashboard inherits Window {
+    title:"Performance Status";
+    min-width:840px;preferred-width:930px;
+    min-height:670px;preferred-height:720px;
+    background:Palette.canvas;
+    in property<[Tile]> tiles;
+    in property<[Tile]> chosen;
+    in property<string> volume;
+    in property<string> space;
+    in property<string> drive;
+    in property<float> fraction;
+    in property<string> stamp;
+    in property<string> notice;
+    in property<bool> pin;
+    in property<bool> eco;
+    in property<bool> graphs;
+    in property<int> cols;
+    in property<int> zoom;
+    in property<int> mode;
+    in property<int> accent-index;
+    in property<[color]> accents;
+    in-out property<bool> settings;
+    in-out property<bool> about;
+    // action code and value. See desktop-ui/src/lib.rs.
+    callback action(int,int);
+    callback swap(int,int);
+    VerticalLayout {
+        x:0; y:0; width:100%; height:100%;
+        padding-left:26px;padding-right:26px;padding-top:17px;padding-bottom:12px;spacing:13px;
+        HorizontalLayout {
+            height:54px;spacing:9px;alignment:stretch;
+            Rectangle {
+                width:46px;height:46px;border-radius:14px;background:Palette.accent.with-alpha(0.12);
+                Path {x:8px;y:8px;width:30px;height:30px;viewbox-width:32;viewbox-height:32;
+                      commands:"M 1 16 L 8 16 L 12 4 L 18 28 L 23 11 L 26 16 L 31 16";stroke-width:2.7px;stroke:Palette.accent;fill:transparent;}
+            }
+            VerticalLayout {
+                spacing:1px;
+                Txt {text:root.about ? "关于应用" : root.settings ? "显示设置" : "本机性能";font-size:23px;font-weight:700;}
+                Hint {text:root.stamp;}
+            }
+            Rectangle {horizontal-stretch:1;}
+            Chip {width:104px; label:root.pin ? "隐藏浮条" : "固定读数";selected:root.pin;triggered=>{root.action(1,0);}}
+            Chip {width:94px; label:root.settings || root.about ? "返回概览" : "显示设置";selected:root.settings || root.about;triggered=>{root.action(root.settings || root.about ? 11 : 12,0);}}
+            Chip {width:98px; label:"收至托盘";triggered=>{root.action(2,0);}}
+        }
+        if root.about: Card {
+            VerticalLayout {
+                alignment:center;spacing:12px;
+                Txt {text:"Performance Status";font-size:28px;font-weight:700;horizontal-alignment:center;}
+                Hint {text:"Windows x64   ·   0.1.0 Preview";horizontal-alignment:center;}
+                Hint {text:"数据仅保留在本机，退出后清空实时历史。";horizontal-alignment:center;}
+                HorizontalLayout {
+                    alignment:center;
+                    AboutSlint {width:296px;height:128px;}
+                }
+            }
+        }
+        if !root.settings && !root.about: VerticalLayout {
+            spacing:14px;
+            HorizontalLayout {
+                spacing:14px; vertical-stretch:4;
+                Gauge {width:(root.width - 66px)/2;data:root.tiles[0];horizontal-stretch:1;}
+                Gauge {width:(root.width - 66px)/2;data:root.tiles[1];horizontal-stretch:1;}
+            }
+            HorizontalLayout {
+                spacing:14px; vertical-stretch:6;
+                Pair {width:(root.width - 66px)/2;a:root.tiles[2];b:root.tiles[3];heading:"磁盘";note:root.drive;
+                    disk:true;volume:root.volume;space:root.space;fraction:root.fraction;horizontal-stretch:1;}
+                Pair {width:(root.width - 66px)/2;a:root.tiles[4];b:root.tiles[5];heading:"网络";note:"已连接的物理网卡合计 · 不含虚拟接口";horizontal-stretch:1;}
+            }
+        }
+        if root.settings && !root.about: Card {
+            VerticalLayout {
+                padding:23px;spacing:12px;
+                Heading {label:"常驻浮条  ·  自由排列";index:0;}
+                Hint {text:"点击读数选择 1 至 6 项。拖动下方位置格交换顺序，或点选两个格子进行交换。";height:20px;}
+                HorizontalLayout {
+                    spacing:8px;height:34px;
+                    for tile[i] in root.tiles : Chip {
+                        label:tile.title; ink:Palette.tone(i); selected:tile.selected;
+                        triggered => { root.action(3,i); }
+                    }
+                }
+                HorizontalLayout {
+                    height:36px;spacing:7px;
+                    Txt {text:"每行列数";width:96px;}
+                    for n in root.chosen.length: Chip {width:40px;label:"\{n + 1}";selected:root.cols == n + 1; triggered=>{root.action(4,n+1);}}
+                    Rectangle {horizontal-stretch:1;}
+                    Chip {width:108px;label:"重置浮条位置";triggered=>{root.action(10,0);}}
+                }
+                positions := Rectangle {
+                    property<int> focus-index:-1;
+                    height: 75px;
+                    for slot[i] in root.chosen: Rectangle {
+                        x:mod(i,3)*parent.width/3;y:floor(i/3)*39px;
+                        width:parent.width/3 - 5px;height:34px;
+                        Chip {
+                            label:"\{i+1}    \{slot.title}";ink:Palette.tone(slot.index);selected:positions.focus-index == i;
+                            triggered=>{
+                                if positions.focus-index >= 0 { root.swap(positions.focus-index,i); positions.focus-index=-1; }
+                                else { positions.focus-index=i; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {height:1px;background:Palette.rule;}
+                HorizontalLayout {
+                    spacing:7px;height:36px;
+                    Txt {text:"外观";width:96px;}
+                    for name[i] in ["跟随系统","浅色","深色"]: Chip {
+                        width:95px;label:name;selected:root.mode==i;triggered=>{root.action(5,i);}
+                    }
+                    Rectangle {horizontal-stretch:1;}
+                    Txt {text:"字号";width:52px;}
+                    for name[i] in ["小","标准","大"]: Chip {width:57px;label:name;selected:root.zoom==i;triggered=>{root.action(6,i);}}
+                }
+                HorizontalLayout {
+                    height:36px;spacing:8px;
+                    Txt {text:"主题色";width:96px;}
+                    for name[i] in ["冰川","极光","星云","琥珀","玫瑰","青林"]: Chip {
+                        ink:root.accents[i];selected:root.accent-index == i;label:name;triggered=>{root.action(7,i);}
+                    }
+                }
+                HorizontalLayout {
+                    height:36px;spacing:8px;
+                    Chip {label:root.eco ? "后台节能 · 开" : "后台节能 · 关";selected:root.eco;triggered=>{root.action(8,0);}}
+                    Chip {label:root.graphs ? "浮条趋势 · 开" : "浮条趋势 · 关";selected:root.graphs;triggered=>{root.action(9,0);}}
+                }
+                Hint {text:"节能模式下浮条约 2 秒刷新一次，采样仍保持每秒一次。收起后点击托盘图标恢复窗口。";height:22px;}
+                Rectangle {vertical-stretch:1;}
+            }
+        }
+        HorizontalLayout {
+            height:34px;spacing:10px;
+            Txt {font-size:12px;color:Palette.muted;text:root.notice;horizontal-stretch:1;}
+            Chip {width:68px;label:"关于";triggered=>{root.action(14,0);}}
+            Chip {width:90px;label:"完全退出";triggered=>{root.action(0,0);}}
+        }
+    }
+}
+export component Strip inherits Window {
+    title:"Performance Status · 浮条";
+    no-frame:true;always-on-top:true;background:Palette.surface;
+    in property<[Tile]> cells;
+    in property<int> cols:1;
+    in property<bool> folded;
+    in property<bool> graphs;
+    in property<length> point-size:14px;
+    private property<length> cell-width:point-size * (graphs ? 13.8 : 11.2);
+    private property<length> cell-height:point-size + 13px;
+    width:folded ? 56px : 54px + cols * cell-width;
+    height:folded ? 34px : 12px + max(1,ceil(cells.length/max(cols,1))) * cell-height;
+    callback fold();
+    callback open();
+    Rectangle {
+        border-color:Palette.rule;border-width:1px;
+        for entry[i] in root.cells : Rectangle {
+            visible: !root.folded;
+            x:23px+mod(i,max(root.cols,1))*root.cell-width;y:6px+floor(i/max(root.cols,1))*root.cell-height;
+            width:root.cell-width;height:root.cell-height;
+            if root.graphs: Plot {grid:false;x:2px;y:5px;width:root.point-size*2.2;height:parent.height - 10px;
+                index:entry.index;first:entry.line;}
+            Txt {x:root.graphs ? root.point-size*2.7 : 2px; width:root.point-size*2.4;text:entry.title; font-size:root.point-size * 0.88;
+                 color:Palette.tone(entry.index);font-weight:600;}
+            Txt {x:root.point-size*(root.graphs ? 5.1 : 2.5);text:entry.value;font-size:root.point-size;font-weight:650;horizontal-alignment:right;width:parent.width - self.x - 9px;}
+            TouchArea {mouse-cursor:pointer;clicked=>{root.open();}}
+        }
+        WindowMoveArea {
+            x:0px;width:21px;height:100%;
+            for i in 6: Rectangle {
+                x:8px+mod(i,2)*4px;y:parent.height/2 - 5px + floor(i/2)*4px;
+                width:2px;height:2px;border-radius:1px;background:Palette.muted;
+            }
+        }
+        Chip {x:parent.width - 30px;y:(parent.height - 32px)/2;width:30px;label:root.folded ? "‹" : "›";triggered=>{root.fold();}}
+    }
+}
