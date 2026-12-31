@@ -2,7 +2,9 @@
 
 Windows 11 x64 开发预览 0.1.0。当前目录是独立的 Rust 工作区。已有 Mac 应用、Xcode 工程、DMG 脚本和网站均无需此工具链。
 
-**验证状态**　已从 Apple Silicon 主机交叉编译 Windows x64 发行程序，并生成当前用户安装包及便携 ZIP。尚未在 Windows 机器上完成首次启动、系统读数、托盘、DPI 与功耗验收。安装包与程序未签名，仅供内部测试。
+**验证状态**　已从 Apple Silicon 主机交叉编译 Windows x64 发行程序，并生成当前用户安装包及便携 ZIP。已在 [Windows Server 2025 托管环境](https://github.com/rallyivelt-eng/performance-status/actions/runs/52944194687)从公开链接下载两种包并验证校验值、15 秒采样、当前用户安装、主窗口启动、重复启动及卸载。托盘交互、Windows 11 实体机、多屏 DPI、睡眠唤醒与长期功耗仍待验证。安装包与程序未签名，仅供预览测试。
+
+[下载安装版](https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Setup.exe) · [下载便携版](https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Portable.zip) · [版本说明与校验文件](https://github.com/rallyivelt-eng/performance-status/releases/tag/windows-v0.1.0-preview)
 
 ## 运行
 
