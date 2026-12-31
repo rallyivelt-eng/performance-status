@@ -4,18 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f8fbff">
-<title>Performance Status · Mac 菜单栏性能监控</title>
-<meta name="description" content="在 Mac 菜单栏或浮条实时查看 CPU、内存、磁盘和网络，回看 60 秒趋势。原生应用，数据留在本机。下载 Apple Silicon 免费预览版。">
+<title>Performance Status · macOS 与 Windows 性能监控</title>
+<meta name="description" content="在 Mac 和 Windows 上实时查看 CPU、内存、磁盘和网络，回看 60 秒趋势。原生应用，数据留在本机。下载 macOS 预览版或 Windows 11 x64 开发预览版。">
 <link rel="canonical" href="https://rallyivelt-eng.github.io/performance-status/">
-<meta property="og:title" content="Performance Status · 看清 Mac 的每一次脉动">
-<meta property="og:description" content="1.2 支持常驻浮条、后台节能和 1 至 6 项读数自由排列。实时查看 CPU、内存、磁盘和网络。">
+<meta property="og:title" content="Performance Status · 看清电脑的每一次脉动">
+<meta property="og:description" content="支持 macOS 和 Windows，提供常驻浮条、后台节能和 1 至 6 项读数自由排列。实时查看 CPU、内存、磁盘和网络。">
 <meta property="og:image" content="https://rallyivelt-eng.github.io/performance-status/images/dashboard-light.png?v=1.2">
 <link rel="icon" href="images/app-icon.png">
-<link rel="stylesheet" href="site.css?v=1.2">
-<script src="site.js?v=1.2" defer></script>
+<link rel="stylesheet" href="site.css?v=dual-1">
+<script src="site.js?v=dual-1" defer></script>
 </head>
 <body id="top">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="win-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></symbol>
 <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.05 12.54c-.04-3.01 2.46-4.47 2.57-4.54-1.41-2.06-3.6-2.34-4.37-2.37-1.84-.19-3.62 1.1-4.56 1.1-.96 0-2.41-1.08-3.97-1.05-2 .03-3.86 1.19-4.89 2.99-2.11 3.65-.54 9.01 1.48 11.95 1.01 1.44 2.19 3.05 3.73 2.99 1.52-.06 2.08-.96 3.91-.96 1.81 0 2.34.96 3.92.92 1.62-.02 2.65-1.44 3.62-2.9 1.17-1.65 1.64-3.29 1.66-3.37-.04-.01-3.06-1.17-3.1-4.76ZM14.06 3.69C14.88 2.65 15.45 1.24 15.29 0c-1.2.05-2.7.84-3.56 1.85-.76.89-1.45 2.37-1.27 3.65 1.35.1 2.73-.68 3.6-1.81Z"/></symbol>
 <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
 <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
@@ -29,7 +30,7 @@
 <header id="header"><div class="wrap nav">
 <a class="brand" href="#top"><img src="images/app-icon.png" width="42" height="42" alt="">Performance Status</a>
 <nav id="sections" aria-label="页面导航">
-<a href="#overview">功能概览</a><a href="#lab">菜单栏体验</a><a href="#install">安装指南</a>
+<a href="#overview">功能概览</a><a href="#lab">交互体验</a><a href="#install">安装指南</a>
 </nav>
 <div class="actions">
 <a class="git" href="https://github.com/rallyivelt-eng/performance-status" aria-label="在 GitHub 查看源码"><svg><use href="#github"/></svg></a>
@@ -41,21 +42,36 @@
 <section class="hero" aria-labelledby="headline">
 <div class="sky" aria-hidden="true"><div class="dots"></div><canvas id="waves"></canvas></div>
 <div class="hero-copy wrap">
-<a class="version" href="https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.2-preview"><span></span>v1.2 免费预览版 · 自由排列与后台节能<svg><use href="#external"/></svg></a>
-<h1 id="headline">看清 Mac 的每一次脉动</h1>
-<p>在菜单栏或浮条查看 CPU、内存、磁盘和网络，<br class="mobile">展开窗口回看最近 60 秒的变化。</p>
+<div class="platforms" role="group" aria-label="选择操作系统">
+<button data-os="macos" aria-pressed="true"><svg><use href="#apple"/></svg>macOS <small>1.2</small></button>
+<button data-os="windows" aria-pressed="false"><svg><use href="#win-icon"/></svg>Windows <small>0.1.0</small></button>
+</div>
+<h1 id="headline">看清电脑的每一次脉动</h1>
+<p>实时查看 CPU、内存、磁盘和网络，<br class="mobile">回看最近 60 秒的变化。</p>
+<div class="for-mac">
 <div class="cta"><a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.2-preview/PerformanceStatus-1.2-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
 <a class="btn outline" href="#install">安装指南<svg><use href="#down"/></svg></a></div>
-<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> <a href="#safety">未公证，首次打开须知</a></div>
+<div class="spec">Apple Silicon <b>·</b> macOS 14+ <b>·</b> <a href="#safety">免费预览版，未经公证</a></div>
+</div>
+<div class="for-win">
+<div class="cta"><a data-download="setup" class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Setup.exe"><svg><use href="#win-icon"/></svg>下载安装版</a>
+<a data-download="portable" class="btn outline" href="https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Portable.zip"><svg><use href="#download"/></svg>便携版 ZIP</a></div>
+<div class="spec">Windows 11 x64 <b>·</b> <a href="#win-safety">开发预览版，未签名</a> <b>·</b> <a href="#install">安装指南</a></div>
+</div>
+<noscript><p><a href="https://github.com/rallyivelt-eng/performance-status/releases/tag/windows-v0.1.0-preview">Windows 11 x64 未签名预览版与安装说明 ↗</a></p></noscript>
 </div>
 <div class="window" id="overview">
-<div class="window-bar"><span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span><span>Performance Status</span>
+<div class="window-bar"><span class="traffic for-mac" aria-hidden="true"><i></i><i></i><i></i></span><span class="for-win win-label"><svg><use href="#win-icon"/></svg> Windows</span><span>Performance Status</span>
 <div class="mode" role="group" aria-label="预览窗口配色">
 <button aria-label="预览浅色窗口" aria-pressed="true" data-mode="light"><svg><use href="#sun"/></svg></button>
 <button aria-label="预览深色窗口" aria-pressed="false" data-mode="dark"><svg><use href="#moon"/></svg></button></div></div>
-<div class="screens">
+<div class="screens for-mac">
 <img src="images/dashboard-light.png?v=1.2" fetchpriority="high" width="1800" height="1360" alt="浅色主窗口的实机截图，展示四项指标和趋势">
 <img src="images/dashboard-dark.png?v=1.2" loading="lazy" width="1800" height="1360" alt="深色主窗口的实机截图，展示四项指标和趋势" aria-hidden="true">
+</div>
+<div class="screens for-win">
+<img src="images/windows/main.png" width="930" height="720" alt="Windows 浅色界面预览，使用示例数据">
+<img src="images/windows/night.png" width="930" height="720" alt="Windows 深色界面预览，使用示例数据" aria-hidden="true">
 </div>
 </div>
 <div class="wrap highlights">
@@ -66,7 +82,7 @@
 </section>
 <section id="lab"><div class="wrap split">
 <div class="intro">
-<h2>你的菜单栏，<br>只看你关心的。</h2>
+<h2>只看你关心的<br>性能指标。</h2>
 <p>试试切换指标、图表和主题色。收起主窗口，依然能看到实时读数。</p>
 <div class="choices" role="group" aria-label="预览指标，可多选">
 <button data-key="cpu" aria-pressed="true">CPU</button><button data-key="ram" aria-pressed="true">内存</button>
@@ -78,21 +94,33 @@
 <div class="playground" id="playground">
 <noscript><img src="images/menu.png?v=1.2" width="340" alt="菜单栏详情和指标选择"><p>启用 JavaScript 可以预览不同的指标和主题。</p></noscript>
 <div class="island">
-<div class="mockbar"><svg><use href="#apple"/></svg><span>访达</span><div class="micro" id="micro" aria-label="示例读数"></div><time>10:24</time></div>
+<div class="mockbar"><svg class="for-mac"><use href="#apple"/></svg><svg class="for-win"><use href="#win-icon"/></svg><span class="for-mac">访达</span><div class="micro" id="micro" aria-label="示例读数"></div><time>10:24</time></div>
 <div class="sample" id="sample"></div>
 <div class="example">交互演示 · 示例数据</div>
 </div>
-<div class="swatches" role="group" aria-label="预览菜单栏主题"><strong id="color-name">极光</strong></div>
+<div class="swatches" role="group" aria-label="预览主题"><strong id="color-name">极光</strong></div>
 </div>
 </div>
 <div class="wrap split layouts">
 <div class="intro">
 <h2>把常用读数<br>固定在桌面。</h2>
 <p>只看 CPU，或把磁盘读写、网络收发拆开显示。选好 1 到 6 项读数，拖动格子就能交换位置。</p>
-<p>菜单栏放不下？点「固定读数」，把常驻浮条拖到桌面任意位置，随时手动收起。</p>
-<a class="text-link" href="images/settings.png?v=1.2">查看自由排列设置 <svg><use href="#external"/></svg></a>
+<p>点「固定读数」，把常驻浮条拖到桌面任意位置，随时手动收起。</p>
+<a class="text-link for-mac" href="images/settings.png?v=1.2">查看自由排列设置 <svg><use href="#external"/></svg></a>
+<a class="text-link for-win" href="images/windows/settings.png">查看 Windows 显示设置 <svg><use href="#external"/></svg></a>
 </div>
-<div class="layout-demo">
+<div class="layout-demo for-win">
+<div class="layout-switch" role="group" aria-label="Windows 界面预览">
+<button data-shot="strip" aria-pressed="true">常驻浮条</button>
+<button data-shot="prefs" aria-pressed="false">自由排列</button>
+</div>
+<div class="layout-stage" aria-live="polite">
+<img src="images/windows/strip.png" id="strip" width="510" alt="Windows 版的六项读数浮条">
+<img src="images/windows/settings.png" id="prefs" width="345" alt="Windows 版浮条列数和顺序设置" hidden>
+</div>
+<span>Windows 开发预览版 · 示例数据</span>
+</div>
+<div class="layout-demo for-mac">
 <div class="layout-switch" role="group" aria-label="选择浮条实机截图">
 <button data-layout="tiles" aria-pressed="true">双行六项</button>
 <button data-layout="row" aria-pressed="false">单行两项</button>
@@ -106,7 +134,38 @@
 <span>常驻浮条 · 1.2 实机截图</span>
 </div>
 </div></section>
-<section class="wrap installation" id="install">
+<section id="install" class="wrap downloads">
+<div class="install-choice"><div class="platforms" role="group" aria-label="选择操作系统">
+<button data-os="macos" aria-pressed="true"><svg><use href="#apple"/></svg>macOS <small>1.2</small></button>
+<button data-os="windows" aria-pressed="false"><svg><use href="#win-icon"/></svg>Windows <small>0.1.0</small></button>
+</div></div>
+<div class="installation for-win">
+<div class="install-copy">
+<h2>安装 Windows 版</h2>
+<p>Performance Status 0.1.0 开发预览版</p>
+<a data-download="setup" class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Setup.exe"><svg><use href="#win-icon"/></svg>下载安装版 · 5.2 MB</a>
+<a data-download="portable" class="btn outline portable" href="https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Portable.zip">下载便携版 · 6.9 MB</a>
+<div class="spec">Windows 11 x64 <b>·</b> 未签名，仅供测试</div>
+<a class="text-link" href="https://github.com/rallyivelt-eng/performance-status/releases/tag/windows-v0.1.0-preview">版本说明 <svg><use href="#external"/></svg></a>
+<a class="text-link" href="https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/SHA256SUMS.txt">下载 SHA-256 校验文件 <svg><use href="#download"/></svg></a>
+</div>
+<div class="guide">
+<ol>
+<li><h3>选择安装方式</h3><p>希望在开始菜单中打开，选择安装版 EXE。希望解压即用，选择便携版 ZIP。两种方式使用同一款 64 位应用。</p></li>
+<li><h3>核对文件并启动</h3><p>先核对下方校验值。安装版按向导安装至当前用户目录。便携版请完整解压，双击 PerformanceStatus.exe。</p></li>
+<li><h3>固定读数或收至托盘</h3><p>打开「显示设置」选择指标与列数。关闭主窗口后应用仍在运行。单击托盘图标恢复，右击选择「完全退出」。</p></li>
+</ol>
+<div class="notice" id="win-safety"><strong>下载前须知</strong><p>安装包和程序均未签名，已通过 <a href="https://github.com/rallyivelt-eng/performance-status/actions/runs/52944194687">Windows Server 托管测试</a>，尚未完成 Windows 11 实机验收。系统可能拦截首次运行。如果遇到安全警告，请勿关闭系统防护。</p></div>
+<details><summary>如何校验 Windows 下载文件？</summary>
+<p>在下载目录打开 PowerShell，逐个核对已下载文件的 SHA-256。</p>
+<code>Get-FileHash .\PerformanceStatus-0.1.0-Windows-x64-* -Algorithm SHA256</code>
+<p>安装版 EXE</p><code id="hash-setup">92ac350a69a381c9a53e25acc36dc9155aedfd2ea727c2947368c53cfbd638e7</code>
+<p>便携版 ZIP</p><code id="hash-portable">a68d72a1dd6befd0d6985b89e8f50dcc06fa8ba20d3bf66855f96146ea5e55ad</code></details>
+<details><summary>浮条怎样只显示一项？</summary><p>在「显示设置」中只保留一个指标，点「固定读数」。若想将多项纵向排列，把每行列数设为 1。</p></details>
+<details><summary>为什么磁盘速度可能不可用？</summary><p>无法唯一识别系统卷所在的物理磁盘时，应用会保留可读取的容量信息。虚拟设备、跨盘卷和计数器权限均可能影响读写速度。</p></details>
+<details><summary>如何更新或卸载？</summary><p>先从托盘完全退出。安装版可从系统的「已安装的应用」卸载，便携版可删除解压目录。两者均保留当前用户的显示偏好。</p></details>
+</div></div>
+<div class="installation for-mac">
 <div class="install-copy"><h2>把它装进你的 Mac</h2>
 <p>Performance Status 1.2 免费预览版</p>
 <a data-download class="btn primary" href="https://github.com/rallyivelt-eng/performance-status/releases/download/v1.2-preview/PerformanceStatus-1.2-Preview-arm64.dmg"><svg><use href="#apple"/></svg>下载 macOS 版</a>
@@ -130,7 +189,7 @@
 <details><summary>如何只显示一个读数？</summary><p>点菜单栏读数，选择「自由排列」，将「显示个数」设为 1，再点格子选择指标。多项横排时，让「每行列数」和「显示个数」相同。要把三项以上竖着排成一列，请使用常驻浮条。</p></details>
 <details><summary>后台节能会影响采样吗？</summary><p>在「显示设置」的「菜单栏与浮条」中开启后台节能。主窗口收起或完全被遮挡且详情关闭时，读数约每 2 秒刷新，采样仍保持每秒一次。打开主窗口或详情，恢复实时显示。</p></details>
 <details><summary>还可以监控哪些内容？</summary><p>按 ⌘, 打开「显示设置」，可以添加交换空间、电池与供电，以及 CPU 占用最高的五个可读取进程。菜单栏支持 CPU、内存、磁盘和网络四项。</p></details>
-</div></section>
+</div></div></section>
 </main>
 <footer><div class="wrap"><a class="brand" href="#top"><img src="images/app-icon.png" width="34" height="34" alt="">Performance Status</a><a href="https://github.com/rallyivelt-eng/performance-status">GitHub 源码 <svg><use href="#external"/></svg></a><a href="#top">回到顶部 ↑</a></div></footer>
 </body>

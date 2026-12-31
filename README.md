@@ -5,18 +5,44 @@
 <h1 align="center">Performance Status</h1>
 
 <p align="center">
-  在 Mac 菜单栏查看 CPU、内存、磁盘和网络，打开主窗口回看最近 60 秒的变化。
+  在 macOS 和 Windows 上查看 CPU、内存、磁盘与网络，回看最近 60 秒的变化。
 </p>
 
 <p align="center">
   <a href="https://rallyivelt-eng.github.io/performance-status/">官方网站</a> ·
-  <a href="#快速开始">快速开始</a> ·
+  <a href="#下载">下载</a> ·
+  <a href="#windows-开发预览版">Windows</a> ·
+  <a href="#快速开始">macOS</a> ·
   <a href="#选择外观与背景">外观与背景</a> ·
   <a href="#定制菜单栏">定制菜单栏</a> ·
   <a href="#常用操作">常用操作</a> ·
   <a href="#读懂数据">读懂数据</a> ·
   <a href="docs/testing.md">开发与测试</a>
 </p>
+
+## 下载
+
+| 平台 | 版本 | 安装文件 | 校验与说明 |
+| --- | --- | --- | --- |
+| Windows 11 x64 | 0.1.0 开发预览版，未签名 | [安装版 EXE](https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Setup.exe) · [便携版 ZIP](https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/PerformanceStatus-0.1.0-Windows-x64-Portable.zip) | [SHA-256](https://github.com/rallyivelt-eng/performance-status/releases/download/windows-v0.1.0-preview/SHA256SUMS.txt) · [版本说明](https://github.com/rallyivelt-eng/performance-status/releases/tag/windows-v0.1.0-preview) |
+| macOS 14+ · Apple Silicon | 1.2 免费预览版，未公证 | [磁盘镜像 DMG](https://github.com/rallyivelt-eng/performance-status/releases/download/v1.2-preview/PerformanceStatus-1.2-Preview-arm64.dmg) | [校验与说明](https://github.com/rallyivelt-eng/performance-status/releases/tag/v1.2-preview) |
+
+## Windows 开发预览版
+
+Windows 11 x64 用户可以使用当前用户安装包，或完整解压 ZIP 后运行 `PerformanceStatus.exe`。在「显示设置」中选择 1 到 6 项读数，点「固定读数」开启常驻浮条。单击托盘图标恢复主窗口，右击可完全退出。
+
+安装包和程序均未签名。请先核对 SHA-256，遇到安全警告时不要关闭系统防护。已在 [GitHub 托管的 Windows Server 2025 环境](https://github.com/rallyivelt-eng/performance-status/actions/runs/52944194687)验证下载安装、采样、启动、单实例和卸载。Windows 11 实体机、多屏缩放、真实睡醒及长期资源占用仍需测试。
+
+[Windows 源码与构建指南](https://github.com/rallyivelt-eng/performance-status/tree/feature/windows-client/desktop) · [Windows 官网入口](https://rallyivelt-eng.github.io/performance-status/#windows) · [显示设置示例](docs/images/windows/settings.png)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/windows/night.png">
+    <img src="docs/images/windows/main.png" width="900" alt="Windows 版主窗口预览，采用示例数据">
+  </picture>
+</p>
+
+## macOS 预览版
 
 <p align="center">
   <picture>
@@ -30,7 +56,7 @@
   <a href="docs/images/dashboard-dark.png">深色主窗口</a>
 </p>
 
-Performance Status 使用 SwiftUI 和 AppKit 构建。主窗口和菜单栏共用本机采样数据，常用指标约每秒更新一次。无需登录、联网或管理员权限。主题和显示偏好保存在当前 Mac，性能历史仅保留在内存中。
+macOS 版使用 SwiftUI 和 AppKit 构建。主窗口和菜单栏共用本机采样数据，常用指标约每秒更新一次。无需登录、联网或管理员权限。主题和显示偏好保存在当前 Mac，性能历史仅保留在内存中。
 
 ## 快速开始
 
@@ -136,7 +162,7 @@ open build/Release/PerformanceStatus.app
 
 **各项指标的刷新频率不同。** 主窗口或菜单详情显示磁盘容量时约每 5 秒刷新一次。仅显示顶部读数时暂停容量查询，重新打开后按需刷新，磁盘读写速度仍按秒采样。进程榜约每 2 秒刷新，交换空间和供电信息约每 10 秒刷新。切换网络或从睡眠中唤醒后，速率会重新采样。缺失的读数不会当成零，趋势线会在缺口处断开。
 
-## 更新与开发
+## macOS 更新与开发
 
 在仓库目录内运行 `git pull --ff-only` 获取更新。先用 `⌘Q` 完全退出旧版，再运行 `./build-local.sh`，重新打开生成的应用。
 

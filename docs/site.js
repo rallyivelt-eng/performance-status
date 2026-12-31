@@ -7,6 +7,18 @@ const animate = (el, frames, options) => {
   if (!reduce.matches) el.animate(frames, {duration: 500, easing: 'cubic-bezier(.2,.75,.23,1)', ...options});
 };
 
+const platformButtons=$$('[data-os]');
+const detectedOS=/^Win/i.test(navigator.userAgentData?.platform || navigator.platform) ? 'windows' : 'macos';
+function osFromHash(){
+  if (location.hash==='#windows'||location.hash==='#win-safety') return 'windows';
+  if (location.hash==='#macos'||location.hash==='#safety') return 'macos';
+  return document.documentElement.dataset.platform || detectedOS;
+}
+function setPlatform(os) {
+  document.documentElement.dataset.platform=os;
+  platformButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.os===os));
+}
+setPlatform(osFromHash());
 const nav = $('#sections'), toggle = $('#toggle-nav');
 function setMenu(open) {
   toggle.setAttribute('aria-expanded', open);
@@ -30,7 +42,7 @@ modeBtns.forEach((button, index) => {
   button.onclick = () => {
     panel.classList.toggle('dark', index === 1);
     modeBtns.forEach((b,i) => b.setAttribute('aria-pressed', i===index));
-    $$('.screens img').forEach((img,i) => img.setAttribute('aria-hidden', i!==index));
+    $$('.screens').forEach(pair=>[...pair.children].forEach((img,i)=>img.setAttribute('aria-hidden', i!==index)));
     animate(button.querySelector('svg'),[{transform:'rotate(-65deg) scale(.6)'},{transform:'none'}],{duration:360});
   };
 });
@@ -144,13 +156,14 @@ function chart(key){
 }
 const choices=$$('.choices button'), charts=$('#charts'), sample=$('#sample'), micro=$('#micro');
 function renderDemo(){
+  const windows=document.documentElement.dataset.platform==='windows';
   const keys=choices.filter(pressed).map(el=>el.dataset.key);
   micro.innerHTML=keys.map(k=>'<span>'+(charts.checked?chart(k):'')+({cpu:'CPU 28%',ram:'内存 84%',disk:'读 18.4 MB/s<br>写 8.7 MB/s',net:'收 56 kB/s<br>发 12 kB/s'}[k])+'</span>').join('');
-  sample.innerHTML='<h3>本机性能 <span>菜单栏预览</span></h3><div class="readings">'+keys.map(k=>{
+  sample.innerHTML='<h3>本机性能 <span>'+(windows?'浮条预览':'菜单栏预览')+'</span></h3><div class="readings">'+keys.map(k=>{
     const [name,value,unit]=metrics[k];
     return '<div>'+name+'<strong>'+value+' <small>'+unit+'</small></strong>'+(charts.checked?chart(k):'')+'</div>';
   }).join('')+'</div>';
-  $('#hint').textContent=charts.checked ? keys.map(k=>metrics[k][3]).join(''):'仅显示读数。应用中还可以为每项指标单独开关图表。';
+  $('#hint').textContent=charts.checked ? (windows?'收起主窗口，浮条仍保留所选读数。展开「显示设置」可调整位置、字号和列数。':keys.map(k=>metrics[k][3]).join('')):(windows?'仅显示数字。可在「显示设置」中打开浮条趋势。':'仅显示读数。应用中还可以为每项指标单独开关图表。');
   $$('.readings svg').forEach(svg=>animate(svg,[{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0 0% 0 0)'}],{duration:650}));
   animate(micro,[{opacity:.2,transform:'translateY(-4px)'},{opacity:1,transform:'none'}],{duration:280});
 }
@@ -175,6 +188,23 @@ themes.forEach(([name,a,b,light,tint],i)=>{
   };
   $('.swatches').append(button);
 });
+function changePlatform(os){
+  setPlatform(os);
+  renderDemo();
+  animate(panel,[{opacity:.4,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:320});
+  syncScroll();
+}
+platformButtons.forEach(button=>button.onclick=()=>{
+  const inGuide=button.closest('#install');
+  const os=button.dataset.os;
+  history.replaceState(null,'','#'+os);
+  changePlatform(os);
+  if(inGuide) $('#install').scrollIntoView({behavior:'instant'});
+});
+window.addEventListener('hashchange',()=>{
+  const os=osFromHash();
+  if(document.documentElement.dataset.platform!==os)changePlatform(os);
+});
 renderDemo();
 const observer=new IntersectionObserver(entries=>{
   entries.forEach(entry=>{
@@ -198,15 +228,17 @@ $('#copy-hash').onclick=async()=>{
   catch{$('#copy-feedback').textContent='请选中上方校验值手动复制'}
 };
 
-// Native screenshots from the same build as the download.
-const layoutButtons=$$('[data-layout]');
-layoutButtons.forEach(button=>button.onclick=()=>{
-  if(pressed(button))return;
-  for(const option of layoutButtons){
-    const current=option===button;
-    option.setAttribute('aria-pressed',current);
-    const shot=document.getElementById(option.dataset.layout);
-    shot.hidden=!current;
-    if(current)animate(shot,[{opacity:0,transform:'translateY(8px) scale(.96)'},{opacity:1,transform:'none'}],{duration:340});
-  }
-});
+// macOS captures and Windows sample-data previews have independent selectors.
+for (const group of $$('.layout-switch')) {
+  const buttons=[...group.querySelectorAll('button')];
+  buttons.forEach(button=>button.onclick=()=>{
+    if(pressed(button))return;
+    for(const option of buttons){
+      const current=option===button;
+      option.setAttribute('aria-pressed',current);
+      const shot=document.getElementById(option.dataset.layout || option.dataset.shot);
+      shot.hidden=!current;
+      if(current)animate(shot,[{opacity:0,transform:'translateY(8px) scale(.96)'},{opacity:1,transform:'none'}],{duration:340});
+    }
+  });
+}
