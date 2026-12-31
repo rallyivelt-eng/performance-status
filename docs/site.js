@@ -197,3 +197,16 @@ $('#copy-hash').onclick=async()=>{
   try{await navigator.clipboard.writeText($('#hash').textContent);$('#copy-feedback').textContent='校验值已复制'}
   catch{$('#copy-feedback').textContent='请选中上方校验值手动复制'}
 };
+
+// Native screenshots from the same build as the download.
+const layoutButtons=$$('[data-layout]');
+layoutButtons.forEach(button=>button.onclick=()=>{
+  if(pressed(button))return;
+  for(const option of layoutButtons){
+    const current=option===button;
+    option.setAttribute('aria-pressed',current);
+    const shot=document.getElementById(option.dataset.layout);
+    shot.hidden=!current;
+    if(current)animate(shot,[{opacity:0,transform:'translateY(8px) scale(.96)'},{opacity:1,transform:'none'}],{duration:340});
+  }
+});
